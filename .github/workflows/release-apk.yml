@@ -1,0 +1,46 @@
+name: Release APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Put files back into folders
+        run: |
+          for f in *__*; do
+            p="${f//__//}"
+            mkdir -p "$(dirname "$p")"
+            mv "$f" "$p"
+          done
+          find . -path ./.git -prune -o -type f -print
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+
+      - name: Build installable APK
+        run: |
+          gradle assembleRelease --no-daemon --stacktrace
+
+      - name: Rename APK
+        run: cp app/build/outputs/apk/release/*.apk Squeeze.apk
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0-build${{ github.run_number }}
+          name: Squeeze ${{ github.run_number }}
+          files: Squeeze.apk
