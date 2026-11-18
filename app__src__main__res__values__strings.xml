@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Squeeze</string>
+    <string name="tagline">Free up space without visible quality loss. Works fully offline.</string>
+    <string name="allow_access">Allow file access (one-time)</string>
+    <string name="what_to_compress">What to compress</string>
+    <string name="opt_photos">Photos (JPEG, PNG)</string>
+    <string name="opt_videos">Videos (MP4, MOV…) → HEVC</string>
+    <string name="opt_office">Word / Excel / PowerPoint (still open normally)</string>
+    <string name="opt_archive">Other big files (PDF, text…) → ZIP. You will need to unzip them to open.</string>
+    <string name="quality">Quality</string>
+    <string name="opt_visual">Visually lossless — biggest saving, no visible difference</string>
+    <string name="opt_strict">Strictly lossless — every pixel/byte kept, smaller saving</string>
+    <string name="opt_backup">Keep originals in \"Squeeze Backup\" until I check</string>
+    <string name="find_files">Find files</string>
+    <string name="compress">Compress</string>
+    <string name="stop">Stop</string>
+</resources>

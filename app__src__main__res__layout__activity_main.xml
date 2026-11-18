@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#FAFAFA"
+    android:fitsSystemWindows="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="20dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/app_name"
+            android:textColor="#1B5E20"
+            android:textSize="30sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="16dp"
+            android:text="@string/tagline"
+            android:textColor="#555555"
+            android:textSize="15sp" />
+
+        <Button
+            android:id="@+id/btnPermission"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            android:text="@string/allow_access"
+            android:visibility="gone" />
+
+        <TextView
+            style="@style/Header"
+            android:text="@string/what_to_compress" />
+
+        <CheckBox
+            android:id="@+id/cbPhotos"
+            style="@style/Option"
+            android:checked="true"
+            android:text="@string/opt_photos" />
+
+        <CheckBox
+            android:id="@+id/cbVideos"
+            style="@style/Option"
+            android:checked="true"
+            android:text="@string/opt_videos" />
+
+        <CheckBox
+            android:id="@+id/cbOffice"
+            style="@style/Option"
+            android:checked="true"
+            android:text="@string/opt_office" />
+
+        <CheckBox
+            android:id="@+id/cbArchive"
+            style="@style/Option"
+            android:text="@string/opt_archive" />
+
+        <TextView
+            style="@style/Header"
+            android:text="@string/quality" />
+
+        <RadioGroup
+            android:id="@+id/rgQuality"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+
+            <RadioButton
+                android:id="@+id/rbVisual"
+                style="@style/Option"
+                android:checked="true"
+                android:text="@string/opt_visual" />
+
+            <RadioButton
+                android:id="@+id/rbStrict"
+                style="@style/Option"
+                android:text="@string/opt_strict" />
+        </RadioGroup>
+
+        <CheckBox
+            android:id="@+id/cbBackup"
+            style="@style/Option"
+            android:layout_marginTop="8dp"
+            android:checked="true"
+            android:text="@string/opt_backup" />
+
+        <Button
+            android:id="@+id/btnScan"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:layout_marginTop="16dp"
+            android:text="@string/find_files" />
+
+        <Button
+            android:id="@+id/btnCompress"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:enabled="false"
+            android:text="@string/compress" />
+
+        <Button
+            android:id="@+id/btnStop"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:text="@string/stop"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/progress"
+            style="@android:style/Widget.Material.ProgressBar.Horizontal"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/tvStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:textColor="#222222"
+            android:textSize="16sp" />
+
+        <Button
+            android:id="@+id/btnDeleteBackup"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/tvLog"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:fontFamily="monospace"
+            android:textColor="#666666"
+            android:textSize="12sp" />
+    </LinearLayout>
+</ScrollView>
