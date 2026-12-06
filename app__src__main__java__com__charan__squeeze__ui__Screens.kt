@@ -108,6 +108,23 @@ import com.charan.squeeze.SortBy
 import com.charan.squeeze.UiState
 import com.charan.squeeze.formatDuration
 import com.charan.squeeze.formatSize
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import com.charan.squeeze.ComparePair
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -125,7 +142,9 @@ fun App(vm: MainViewModel, state: UiState) {
             .fillMaxSize()
             .background(Palette.Bg)
     ) {
-        if (!state.hasAccess) {
+        if (!state.onboarded) {
+            OnboardingScreen { vm.finishOnboarding() }
+        } else if (!state.hasAccess) {
             PermissionScreen()
         } else {
             AnimatedContent(
@@ -162,7 +181,7 @@ private fun PermissionScreen() {
             Modifier
                 .size(120.dp)
                 .clip(CircleShape)
-                .background(Palette.Hero),
+                .background(rememberHeroBrush()),
             contentAlignment = Alignment.Center,
         ) { Icon(Icons.Rounded.Shield, null, tint = Color.White, modifier = Modifier.size(60.dp)) }
         Spacer(Modifier.height(28.dp))
@@ -224,7 +243,7 @@ private fun HomeScreen(vm: MainViewModel, state: UiState) {
                     Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(28.dp))
-                        .background(Palette.Hero)
+                        .background(rememberHeroBrush())
                         .padding(24.dp)
                 ) {
                     Column {
@@ -246,16 +265,16 @@ private fun HomeScreen(vm: MainViewModel, state: UiState) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                             Box(
                                 Modifier
+                                    .bounceClick(enabled = count > 0) { vm.selectEverything() }
                                     .clip(RoundedCornerShape(16.dp))
                                     .background(Color.White)
-                                    .clickable(enabled = count > 0) { vm.selectEverything() }
                                     .padding(horizontal = 18.dp, vertical = 12.dp)
                             ) { Text("Select everything", color = Palette.Violet, fontWeight = FontWeight.Bold) }
                             Box(
                                 Modifier
+                                    .bounceClick { vm.scan() }
                                     .clip(RoundedCornerShape(16.dp))
                                     .background(Color.White.copy(alpha = 0.18f))
-                                    .clickable { vm.scan() }
                                     .padding(12.dp)
                             ) {
                                 if (state.scanning) CircularProgressIndicator(Modifier.size(22.dp), color = Color.White, strokeWidth = 2.dp)
@@ -266,11 +285,13 @@ private fun HomeScreen(vm: MainViewModel, state: UiState) {
                 }
             }
 
+            item { Appear(1) { StorageBar(state.storageTotal, state.storageFree, total) } }
+
             // ---------------- categories
-            item { SectionTitle("Choose what to shrink") }
+            item { Appear(2) { SectionTitle("Choose what to shrink") } }
             val cats = listOf(Category.PHOTOS, Category.VIDEOS, Category.PDFS, Category.DOCS)
-            items(cats.chunked(2)) { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            items(cats.chunked(2).withIndex().toList()) { (ri, row) ->
+                Appear(3 + ri) { Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     row.forEach { c ->
                         val list = state.files[c].orEmpty()
                         val sel = list.count { it.path in state.selected }
@@ -279,11 +300,11 @@ private fun HomeScreen(vm: MainViewModel, state: UiState) {
                             Modifier.weight(1f),
                         ) { vm.open(Screen.Browse(c)) }
                     }
-                }
+                } }
             }
 
             // ---------------- pick specific files
-            item {
+            item { Appear(5) {
                 GlassCard(Modifier.fillMaxWidth(), onClick = { picker.launch(arrayOf("*/*")) }) {
                     Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
                         CategoryBadge(null)
@@ -295,7 +316,7 @@ private fun HomeScreen(vm: MainViewModel, state: UiState) {
                         Icon(Icons.Rounded.FolderOpen, null, tint = Palette.Cyan)
                     }
                 }
-            }
+            } }
 
             // ---------------- backups
             if (state.backupBytes > 0) item {
@@ -312,7 +333,7 @@ private fun HomeScreen(vm: MainViewModel, state: UiState) {
                 }
             }
 
-            item { SpeedTip(state.settings.fast) { vm.updateSettings(state.settings.copy(fast = !state.settings.fast)) } }
+            item { Appear(6) { SpeedTip(state.settings.fast) { vm.updateSettings(state.settings.copy(fast = !state.settings.fast)) } } }
         }
     }
 
@@ -468,8 +489,8 @@ private fun GridCell(f: MediaFile, selected: Boolean, onClick: () -> Unit) {
         Modifier
             .aspectRatio(1f)
             .clip(RoundedCornerShape(14.dp))
+            .bounceClick(onClick = onClick)
             .background(Palette.Surface)
-            .clickable(onClick = onClick)
     ) {
         Thumb(
             f,
@@ -514,7 +535,7 @@ private fun FileRow(f: MediaFile, selected: Boolean, onClick: () -> Unit) {
             .clip(RoundedCornerShape(18.dp))
             .background(if (selected) Palette.Violet.copy(alpha = 0.14f) else Palette.Surface)
             .border(1.dp, if (selected) Palette.Violet else Palette.Stroke, RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick)
+            .bounceClick(onClick = onClick)
             .padding(14.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -607,50 +628,238 @@ private fun DoneScreen(vm: MainViewModel, state: UiState) {
     val r = state.result ?: return
     var confirmDelete by remember { mutableStateOf(false) }
     var appeared by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { appeared = true }
+    val haptic = LocalHapticFeedback.current
+    LaunchedEffect(Unit) {
+        appeared = true
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+    }
     val pop by animateFloatAsState(if (appeared) 1f else 0.3f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow), label = "pop")
-    val savedAnim by animateFloatAsState(if (appeared) r.saved.toFloat() else 0f, tween(1200), label = "saved")
+    val savedAnim by animateFloatAsState(if (appeared) r.saved.toFloat() else 0f, tween(1400), label = "saved")
+    val pct = if (r.beforeBytes > 0) (100 * r.saved / r.beforeBytes).toInt() else 0
+
+    val idx = state.compareIndex
+    if (idx != null && idx in r.compare.indices) {
+        CompareScreen(r.compare, idx, onIndex = { vm.openCompare(it) }, onClose = { vm.openCompare(null) })
+        return
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            Modifier
+                .fillMaxSize()
+                .statusBarsPadding(),
+            contentPadding = PaddingValues(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(0.dp),
+        ) {
+            item { Spacer(Modifier.height(24.dp)) }
+            item {
+                Box(
+                    Modifier
+                        .size(120.dp)
+                        .scale(pop)
+                        .clip(CircleShape)
+                        .background(Brush.linearGradient(listOf(Palette.Green, Palette.Cyan))),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Rounded.CheckCircle, null, tint = Color.White, modifier = Modifier.size(72.dp)) }
+            }
+            item { Spacer(Modifier.height(24.dp)) }
+            item { Text(if (r.stopped) "Stopped – you saved" else "All done! You saved", color = Palette.Muted) }
+            item { Text(formatSize(savedAnim.toLong()), style = MaterialTheme.typography.displayLarge, color = Palette.Text) }
+            if (pct > 0) item { Pill("$pct% smaller") }
+            item { Spacer(Modifier.height(18.dp)) }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Stat("${r.compressed}", "shrunk")
+                    Stat("${r.skipped}", "skipped")
+                    Stat(formatDuration(r.millis), "time")
+                }
+            }
+            if (r.compare.isNotEmpty()) {
+                item { Spacer(Modifier.height(28.dp)) }
+                item {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("See the difference", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                        Text("tap to compare", color = Palette.Muted, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                item { Spacer(Modifier.height(10.dp)) }
+                item {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        items(r.compare.withIndex().toList()) { (i, p) ->
+                            Box(
+                                Modifier
+                                    .size(110.dp)
+                                    .bounceClick { vm.openCompare(i) }
+                                    .clip(RoundedCornerShape(18.dp))
+                            ) {
+                                val bmp = rememberFileBitmap(p.after, 360)
+                                if (bmp != null) androidx.compose.foundation.Image(
+                                    bmp.asImageBitmap(), null, Modifier.fillMaxSize(),
+                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                ) else Shimmer(Modifier.fillMaxSize())
+                                Box(
+                                    Modifier
+                                        .align(Alignment.BottomStart)
+                                        .padding(6.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color.Black.copy(alpha = 0.55f))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) { Text("−" + formatSize(p.saved), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+                            }
+                        }
+                    }
+                }
+            }
+            item { Spacer(Modifier.height(28.dp)) }
+            if (state.backupBytes > 0) {
+                item {
+                    Text(
+                        "Originals (${formatSize(state.backupBytes)}) are in “Squeeze Backup”. Check a few files, then free the space.",
+                        color = Palette.Muted, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                item { Spacer(Modifier.height(14.dp)) }
+                item {
+                    GradientButton("Free ${formatSize(state.backupBytes)} now", Modifier.fillMaxWidth(), icon = Icons.Rounded.CleaningServices) { confirmDelete = true }
+                }
+                item { Spacer(Modifier.height(8.dp)) }
+            }
+            item { TextButton(onClick = { vm.open(Screen.Home) }) { Text("Back to home", color = Palette.Cyan) } }
+        }
+        if (!r.stopped && r.saved > 0) Confetti(Modifier.fillMaxSize())
+    }
+    if (confirmDelete) ConfirmDeleteDialog(state.backupBytes, onDismiss = { confirmDelete = false }) {
+        confirmDelete = false
+        vm.deleteBackups()
+    }
+}
+
+@Composable
+private fun CompareScreen(pairs: List<ComparePair>, index: Int, onIndex: (Int) -> Unit, onClose: () -> Unit) {
+    val p = pairs[index]
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(16.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Color.White) }
+            Column(Modifier.weight(1f)) {
+                Text(p.name, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${index + 1} of ${pairs.size} · saved ${formatSize(p.saved)}", color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        key(p.after) {
+            CompareSlider(p.before, p.after, Modifier.weight(1f).fillMaxWidth())
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(
+            "Drag the handle to compare · double-tap to zoom",
+            color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.align(Alignment.CenterHorizontally),
+        )
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedButton(
+                onClick = { onIndex(index - 1) }, enabled = index > 0,
+                modifier = Modifier.weight(1f), shape = RoundedCornerShape(16.dp),
+            ) { Text("Previous", color = Color.White) }
+            OutlinedButton(
+                onClick = { onIndex(index + 1) }, enabled = index < pairs.size - 1,
+                modifier = Modifier.weight(1f), shape = RoundedCornerShape(16.dp),
+            ) { Text("Next", color = Color.White) }
+        }
+    }
+}
+
+// =================================================================== onboarding
+
+private data class Slide(val icon: ImageVector, val colors: List<Color>, val title: String, val body: String)
+
+@Composable
+private fun OnboardingScreen(onDone: () -> Unit) {
+    val slides = listOf(
+        Slide(
+            Icons.Rounded.AutoAwesome, listOf(Palette.Violet, Palette.Cyan),
+            "Free up gigabytes", "Squeeze shrinks photos, videos and PDFs on your phone – often by half.",
+        ),
+        Slide(
+            Icons.Rounded.Visibility, listOf(Palette.Pink, Palette.Amber),
+            "Same quality you love", "Smart encoding keeps every memory looking the same. Compare before and after yourself.",
+        ),
+        Slide(
+            Icons.Rounded.Shield, listOf(Palette.Green, Palette.Cyan),
+            "Private by design", "Everything happens on your phone. Nothing is uploaded – ever. Originals stay safe until you say so.",
+        ),
+    )
+    val pager = rememberPagerState { slides.size }
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
 
     Column(
         Modifier
             .fillMaxSize()
             .statusBarsPadding()
-            .padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+            .navigationBarsPadding()
+            .padding(24.dp)
     ) {
-        Box(
-            Modifier
-                .size(120.dp)
-                .scale(pop)
-                .clip(CircleShape)
-                .background(Brush.linearGradient(listOf(Palette.Green, Palette.Cyan))),
-            contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Rounded.CheckCircle, null, tint = Color.White, modifier = Modifier.size(72.dp)) }
-        Spacer(Modifier.height(24.dp))
-        Text(if (r.stopped) "Stopped – you saved" else "All done! You saved", color = Palette.Muted)
-        Text(formatSize(savedAnim.toLong()), style = MaterialTheme.typography.displayLarge, color = Palette.Text)
-        Spacer(Modifier.height(18.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Stat("${r.compressed}", "shrunk")
-            Stat("${r.skipped}", "skipped")
-            Stat(formatDuration(r.millis), "time")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = onDone) { Text("Skip", color = Palette.Muted) }
         }
-        Spacer(Modifier.height(28.dp))
-        if (state.backupBytes > 0) {
-            Text(
-                "Originals (${formatSize(state.backupBytes)}) are in “Squeeze Backup”. Check a few files, then free the space.",
-                color = Palette.Muted, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall,
-            )
-            Spacer(Modifier.height(14.dp))
-            GradientButton("Free ${formatSize(state.backupBytes)} now", Modifier.fillMaxWidth(), icon = Icons.Rounded.CleaningServices) { confirmDelete = true }
-            Spacer(Modifier.height(8.dp))
+        HorizontalPager(pager, Modifier.weight(1f)) { page ->
+            val s = slides[page]
+            val t = rememberInfiniteTransition(label = "float")
+            val float by t.animateFloat(-10f, 10f, infiniteRepeatable(tween(2200), RepeatMode.Reverse), label = "f")
+            Column(
+                Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier
+                            .size(240.dp)
+                            .clip(CircleShape)
+                            .background(Brush.radialGradient(listOf(s.colors[0].copy(alpha = 0.35f), Color.Transparent)))
+                    )
+                    Box(
+                        Modifier
+                            .offset(y = float.dp)
+                            .size(140.dp)
+                            .clip(RoundedCornerShape(44.dp))
+                            .background(Brush.linearGradient(s.colors)),
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(s.icon, null, tint = Color.White, modifier = Modifier.size(72.dp)) }
+                }
+                Spacer(Modifier.height(40.dp))
+                Text(s.title, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(12.dp))
+                Text(s.body, color = Palette.Muted, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge)
+            }
         }
-        TextButton(onClick = { vm.open(Screen.Home) }) { Text("Back to home", color = Palette.Cyan) }
-    }
-    if (confirmDelete) ConfirmDeleteDialog(state.backupBytes, onDismiss = { confirmDelete = false }) {
-        confirmDelete = false
-        vm.deleteBackups()
+        Row(Modifier.fillMaxWidth().padding(vertical = 20.dp), horizontalArrangement = Arrangement.Center) {
+            repeat(slides.size) { i ->
+                val w by animateFloatAsState(if (pager.currentPage == i) 28f else 8f, spring(), label = "dot")
+                Box(
+                    Modifier
+                        .padding(horizontal = 4.dp)
+                        .height(8.dp)
+                        .width(w.dp)
+                        .clip(CircleShape)
+                        .background(if (pager.currentPage == i) Palette.Violet else Palette.Stroke)
+                )
+            }
+        }
+        val last = pager.currentPage == slides.size - 1
+        GradientButton(if (last) "Get started" else "Next", Modifier.fillMaxWidth()) {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            if (last) onDone() else scope.launch { pager.animateScrollToPage(pager.currentPage + 1) }
+        }
     }
 }
 

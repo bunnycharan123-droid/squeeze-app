@@ -12,14 +12,25 @@ android {
         applicationId = "com.charan.squeeze"
         minSdk = 30
         targetSdk = 35
-        versionCode = 2
-        versionName = "2.0"
+        versionCode = 3
+        versionName = "3.0"
+    }
+
+    signingConfigs {
+        create("release") {
+            // Fixed key so every new build installs over the previous one.
+            // Before Play Store launch, move these values to GitHub Secrets.
+            storeFile = file("squeeze-release.jks")
+            storePassword = "R0nEazW-MGiAjGgswLnZXqwk"
+            keyAlias = "squeeze"
+            keyPassword = "R0nEazW-MGiAjGgswLnZXqwk"
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
         }
     }
     compileOptions {

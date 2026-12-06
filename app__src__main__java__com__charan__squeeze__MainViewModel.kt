@@ -44,6 +44,10 @@ data class UiState(
     val result: RunResult? = null,
     val backupBytes: Long = 0,
     val message: String? = null,
+    val onboarded: Boolean = true,
+    val storageTotal: Long = 0,
+    val storageFree: Long = 0,
+    val compareIndex: Int? = null,
 ) {
     val allFiles: List<MediaFile> get() = (files.values.flatten() + picked).distinctBy { it.path }
     val selectedFiles: List<MediaFile> get() = allFiles.filter { it.path in selected }
@@ -54,7 +58,9 @@ data class UiState(
 class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val prefs = app.getSharedPreferences("squeeze", Context.MODE_PRIVATE)
-    private val _state = MutableStateFlow(UiState(settings = loadSettings()))
+    private val _state = MutableStateFlow(
+        UiState(settings = loadSettings(), onboarded = prefs.getBoolean("onboarded", false))
+    )
     val state: StateFlow<UiState> = _state.asStateFlow()
 
     private var engine: Engine? = null
@@ -62,9 +68,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------------ access & scanning
 
+    fun finishOnboarding() {
+        prefs.edit().putBoolean("onboarded", true).apply()
+        _state.update { it.copy(onboarded = true) }
+    }
+
+    fun openCompare(i: Int?) = _state.update { it.copy(compareIndex = i) }
+
+    private fun refreshStorage() {
+        try {
+            val fs = android.os.StatFs(Environment.getExternalStorageDirectory().path)
+            _state.update { it.copy(storageTotal = fs.totalBytes, storageFree = fs.availableBytes) }
+        } catch (_: Exception) {
+        }
+    }
+
     fun refreshAccess() {
         val ok = Environment.isExternalStorageManager()
         _state.update { it.copy(hasAccess = ok) }
+        refreshStorage()
         if (ok) {
             refreshBackup()
             val s = _state.value
@@ -94,7 +116,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteBackups() {
         viewModelScope.launch {
             withContext(Dispatchers.IO) { Registry.backupRoot().deleteRecursively() }
-            _state.update { it.copy(backupBytes = 0, message = "Backups deleted – space freed") }
+            _state.update { it.copy(backupBytes = 0, message = "Backups deleted – space freed", result = it.result?.copy(compare = emptyList())) }
+            refreshStorage()
         }
     }
 
@@ -104,7 +127,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun back() = _state.update {
         when (it.screen) {
-            is Screen.Browse, Screen.Done -> it.copy(screen = Screen.Home)
+            is Screen.Browse -> it.copy(screen = Screen.Home)
+            Screen.Done -> if (it.compareIndex != null) it.copy(compareIndex = null) else it.copy(screen = Screen.Home)
             else -> it
         }
     }
@@ -179,6 +203,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val done = AtomicInteger()
             val ok = AtomicInteger()
             val current = java.util.Collections.synchronizedSet(LinkedHashSet<String>())
+            val pairs = java.util.Collections.synchronizedList(ArrayList<ComparePair>())
 
             fun push(line: LogLine?) {
                 _state.update { s ->
@@ -200,7 +225,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 push(null)
                 val out = e.process(f.file)
                 current.remove(f.name)
-                if (out.saved > 0) { saved.addAndGet(out.saved); ok.incrementAndGet() }
+                if (out.saved > 0) {
+                    saved.addAndGet(out.saved)
+                    ok.incrementAndGet()
+                    if (f.category == Category.PHOTOS && out.before != null && out.after != null) {
+                        pairs.add(ComparePair(f.name, out.before, out.after, out.saved))
+                    }
+                }
                 done.incrementAndGet()
                 push(LogLine(f.name, out.saved, out.note))
             }
@@ -223,6 +254,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 skipped = done.get() - ok.get(),
                 millis = SystemClock.elapsedRealtime() - t0,
                 stopped = stop.get(),
+                compare = synchronized(pairs) { pairs.sortedByDescending { it.saved }.take(30) },
+                beforeBytes = items.sumOf { it.size },
             )
             _state.update { s ->
                 s.copy(
@@ -231,9 +264,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     selected = emptySet(),
                     files = s.files.mapValues { (_, list) -> list.filter { it.path !in processed } },
                     picked = emptyList(),
+                    compareIndex = null,
                 )
             }
             refreshBackup()
+            refreshStorage()
             if (stop.get()) scan()
         }
     }

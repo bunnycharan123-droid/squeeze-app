@@ -394,6 +394,7 @@ class Engine(private val context: Context, private val s: Settings) {
             return skip(src, "no real gain")
         }
         val modified = src.lastModified()
+        var backupPath: String? = null
         if (s.keepBackup) {
             val rel = src.absolutePath.removePrefix(root.absolutePath).trimStart('/')
             val backup = File(Registry.backupRoot(), rel)
@@ -404,6 +405,7 @@ class Engine(private val context: Context, private val s: Settings) {
                 src.copyTo(backup, overwrite = true)
                 src.delete()
             }
+            backupPath = backup.absolutePath
         } else {
             src.delete()
         }
@@ -414,6 +416,6 @@ class Engine(private val context: Context, private val s: Settings) {
         dest.setLastModified(modified)
         Registry.remember(context, dest)
         MediaScannerConnection.scanFile(context, arrayOf(src.absolutePath, dest.absolutePath), null, null)
-        return Outcome(oldSize - dest.length(), "")
+        return Outcome(oldSize - dest.length(), "", backupPath, dest.absolutePath)
     }
 }

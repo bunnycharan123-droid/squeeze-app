@@ -45,9 +45,12 @@ data class Settings(
     val keepBackup: Boolean = true,
 )
 
-data class Outcome(val saved: Long, val note: String)
+data class Outcome(val saved: Long, val note: String, val before: String? = null, val after: String? = null)
 
 data class LogLine(val name: String, val saved: Long, val note: String)
+
+/** A compressed photo whose original is still in the backup folder – used for before/after compare. */
+data class ComparePair(val name: String, val before: String, val after: String, val saved: Long)
 
 data class Progress(
     val total: Int,
@@ -65,6 +68,8 @@ data class RunResult(
     val skipped: Int,
     val millis: Long,
     val stopped: Boolean,
+    val compare: List<ComparePair> = emptyList(),
+    val beforeBytes: Long = 0,
 )
 
 fun categoryForName(name: String): Category = when (name.substringAfterLast('.', "").lowercase()) {
