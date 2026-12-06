@@ -1,0 +1,25 @@
+name: Copy APK to branch
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Put latest APK on the apk branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sleep 300
+          gh release download --repo ${{ github.repository }} --pattern Squeeze.apk --dir out --clobber
+          cd out
+          git init -q
+          git checkout -q -b apk
+          git add Squeeze.apk
+          git -c user.name=squeeze-bot -c user.email=bot@users.noreply.github.com commit -qm "Latest APK"
+          git push -f "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" apk
