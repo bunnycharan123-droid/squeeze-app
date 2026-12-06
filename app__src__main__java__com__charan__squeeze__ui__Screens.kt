@@ -135,7 +135,7 @@ fun App(vm: MainViewModel, state: UiState) {
     LaunchedEffect(state.message) {
         state.message?.let { snack.showSnackbar(it); vm.consumeMessage() }
     }
-    BackHandler(enabled = state.screen is Screen.Browse || state.screen == Screen.Done) { vm.back() }
+    BackHandler(enabled = state.screen is Screen.Browse || state.screen == Screen.Done || state.screen == Screen.Review) { vm.back() }
 
     Box(
         Modifier
@@ -157,6 +157,14 @@ fun App(vm: MainViewModel, state: UiState) {
                     is Screen.Browse -> BrowseScreen(vm, state, screen.category)
                     Screen.Running -> RunningScreen(vm, state)
                     Screen.Done -> DoneScreen(vm, state)
+                    Screen.Review -> {
+                        val idx = state.compareIndex
+                        if (idx != null && idx in state.comparePairs.indices) {
+                            CompareScreen(state.comparePairs, idx, onIndex = { vm.openCompare(it) }, onClose = { vm.openCompare(null) })
+                        } else {
+                            ReviewScreen(state.comparePairs, state.reviewLoading, onOpen = { vm.openCompare(it) }, onBack = { vm.back() })
+                        }
+                    }
                 }
             }
         }
@@ -329,6 +337,19 @@ private fun HomeScreen(vm: MainViewModel, state: UiState) {
                             Text("Originals kept for safety. Clear them to actually free the space.", color = Palette.Muted, style = MaterialTheme.typography.bodySmall)
                         }
                         TextButton(onClick = { confirmDelete = true }) { Text("Free it", color = Palette.Amber) }
+                    }
+                }
+            }
+            if (state.backupBytes > 0) item {
+                GlassCard(Modifier.fillMaxWidth(), onClick = { vm.openReview() }) {
+                    Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Visibility, null, tint = Palette.Cyan, modifier = Modifier.size(28.dp))
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Compare before & after", style = MaterialTheme.typography.titleMedium)
+                            Text("See every squeezed photo, video, PDF and document side by side", color = Palette.Muted, style = MaterialTheme.typography.bodySmall)
+                        }
+                        Icon(Icons.Rounded.ChevronRight, null, tint = Palette.Muted)
                     }
                 }
             }
@@ -638,8 +659,8 @@ private fun DoneScreen(vm: MainViewModel, state: UiState) {
     val pct = if (r.beforeBytes > 0) (100 * r.saved / r.beforeBytes).toInt() else 0
 
     val idx = state.compareIndex
-    if (idx != null && idx in r.compare.indices) {
-        CompareScreen(r.compare, idx, onIndex = { vm.openCompare(it) }, onClose = { vm.openCompare(null) })
+    if (idx != null && idx in state.comparePairs.indices) {
+        CompareScreen(state.comparePairs, idx, onIndex = { vm.openCompare(it) }, onClose = { vm.openCompare(null) })
         return
     }
 
@@ -690,14 +711,20 @@ private fun DoneScreen(vm: MainViewModel, state: UiState) {
                             Box(
                                 Modifier
                                     .size(110.dp)
-                                    .bounceClick { vm.openCompare(i) }
+                                    .bounceClick { vm.openCompare(r.compare, i) }
                                     .clip(RoundedCornerShape(18.dp))
                             ) {
-                                val bmp = rememberFileBitmap(p.after, 360)
-                                if (bmp != null) androidx.compose.foundation.Image(
-                                    bmp.asImageBitmap(), null, Modifier.fillMaxSize(),
-                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                                ) else Shimmer(Modifier.fillMaxSize())
+                                if (p.category == Category.PHOTOS) {
+                                    val bmp = rememberFileBitmap(p.after, 360)
+                                    if (bmp != null) androidx.compose.foundation.Image(
+                                        bmp.asImageBitmap(), null, Modifier.fillMaxSize(),
+                                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                    ) else Shimmer(Modifier.fillMaxSize())
+                                } else {
+                                    Box(Modifier.fillMaxSize().background(Palette.Surface2), contentAlignment = Alignment.Center) {
+                                        CategoryBadge(p.category, 48.dp)
+                                    }
+                                }
                                 Box(
                                     Modifier
                                         .align(Alignment.BottomStart)
@@ -732,48 +759,6 @@ private fun DoneScreen(vm: MainViewModel, state: UiState) {
     if (confirmDelete) ConfirmDeleteDialog(state.backupBytes, onDismiss = { confirmDelete = false }) {
         confirmDelete = false
         vm.deleteBackups()
-    }
-}
-
-@Composable
-private fun CompareScreen(pairs: List<ComparePair>, index: Int, onIndex: (Int) -> Unit, onClose: () -> Unit) {
-    val p = pairs[index]
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(Color.Black)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(16.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Color.White) }
-            Column(Modifier.weight(1f)) {
-                Text(p.name, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${index + 1} of ${pairs.size} · saved ${formatSize(p.saved)}", color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.bodySmall)
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-        key(p.after) {
-            CompareSlider(p.before, p.after, Modifier.weight(1f).fillMaxWidth())
-        }
-        Spacer(Modifier.height(12.dp))
-        Text(
-            "Drag the handle to compare · double-tap to zoom",
-            color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.align(Alignment.CenterHorizontally),
-        )
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedButton(
-                onClick = { onIndex(index - 1) }, enabled = index > 0,
-                modifier = Modifier.weight(1f), shape = RoundedCornerShape(16.dp),
-            ) { Text("Previous", color = Color.White) }
-            OutlinedButton(
-                onClick = { onIndex(index + 1) }, enabled = index < pairs.size - 1,
-                modifier = Modifier.weight(1f), shape = RoundedCornerShape(16.dp),
-            ) { Text("Next", color = Color.White) }
-        }
     }
 }
 

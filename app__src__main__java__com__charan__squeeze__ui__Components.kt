@@ -338,8 +338,19 @@ fun rememberFileBitmap(path: String, maxSide: Int = 2048): Bitmap? {
 
 @Composable
 fun CompareSlider(beforePath: String, afterPath: String, modifier: Modifier = Modifier) {
-    val before = rememberFileBitmap(beforePath)
-    val after = rememberFileBitmap(afterPath)
+    BitmapCompare(rememberFileBitmap(beforePath), rememberFileBitmap(afterPath), modifier)
+}
+
+/** Drag-to-reveal comparison of two images of the same scene. Double-tap zooms both. */
+@Composable
+fun BitmapCompare(
+    before: Bitmap?,
+    after: Bitmap?,
+    modifier: Modifier = Modifier,
+    beforeLabel: String = "ORIGINAL",
+    afterLabel: String = "SQUEEZED",
+    background: Color = Color.Black,
+) {
     var split by remember { mutableFloatStateOf(0.5f) }
     var zoom by remember { mutableFloatStateOf(1f) }
     val zoomAnim by animateFloatAsState(zoom, spring(stiffness = Spring.StiffnessLow), label = "zoom")
@@ -348,7 +359,7 @@ fun CompareSlider(beforePath: String, afterPath: String, modifier: Modifier = Mo
     BoxWithConstraints(
         modifier
             .clip(RoundedCornerShape(24.dp))
-            .background(Color.Black)
+            .background(background)
             .pointerInput(Unit) {
                 detectHorizontalDragGestures { change, drag ->
                     change.consume()
@@ -366,20 +377,18 @@ fun CompareSlider(beforePath: String, afterPath: String, modifier: Modifier = Mo
         if (before == null || after == null) {
             Shimmer(Modifier.fillMaxSize())
         } else {
-            // AFTER fills the frame; BEFORE is drawn on top, clipped to the left of the handle
             Image(
-                after.asImageBitmap(), "Compressed",
+                after.asImageBitmap(), afterLabel,
                 Modifier.fillMaxSize().scale(zoomAnim), contentScale = ContentScale.Fit,
             )
             Image(
-                before.asImageBitmap(), "Original",
+                before.asImageBitmap(), beforeLabel,
                 Modifier
                     .fillMaxSize()
                     .drawWithContent { clipRect(right = size.width * split) { this@drawWithContent.drawContent() } }
                     .scale(zoomAnim),
                 contentScale = ContentScale.Fit,
             )
-            // handle
             Box(
                 Modifier
                     .offset { IntOffset((widthPx * split).roundToInt() - 1.dp.roundToPx(), 0) }
@@ -396,13 +405,10 @@ fun CompareSlider(beforePath: String, afterPath: String, modifier: Modifier = Mo
                     .background(Color.White),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    Icons.Rounded.UnfoldMore, null, tint = Palette.Violet,
-                    modifier = Modifier.size(26.dp).rotate(90f),
-                )
+                Icon(Icons.Rounded.UnfoldMore, null, tint = Palette.Violet, modifier = Modifier.size(26.dp).rotate(90f))
             }
-            Tag("ORIGINAL", Modifier.align(Alignment.TopStart))
-            Tag("SQUEEZED", Modifier.align(Alignment.TopEnd))
+            Tag(beforeLabel, Modifier.align(Alignment.TopStart))
+            Tag(afterLabel, Modifier.align(Alignment.TopEnd))
         }
     }
 }

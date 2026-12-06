@@ -49,8 +49,16 @@ data class Outcome(val saved: Long, val note: String, val before: String? = null
 
 data class LogLine(val name: String, val saved: Long, val note: String)
 
-/** A compressed photo whose original is still in the backup folder – used for before/after compare. */
-data class ComparePair(val name: String, val before: String, val after: String, val saved: Long)
+/** A compressed file whose original is still in the backup folder – used for before/after compare. */
+data class ComparePair(
+    val name: String,
+    val before: String,
+    val after: String,
+    val saved: Long,
+    val category: Category = categoryForName(name),
+    val beforeSize: Long = 0,
+    val afterSize: Long = 0,
+)
 
 data class Progress(
     val total: Int,

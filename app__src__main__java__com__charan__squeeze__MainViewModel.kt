@@ -26,6 +26,7 @@ sealed interface Screen {
     data class Browse(val category: Category?) : Screen   // null = files picked from the system picker
     data object Running : Screen
     data object Done : Screen
+    data object Review : Screen
 }
 
 enum class SortBy { LARGEST, NEWEST, OLDEST }
@@ -48,6 +49,8 @@ data class UiState(
     val storageTotal: Long = 0,
     val storageFree: Long = 0,
     val compareIndex: Int? = null,
+    val comparePairs: List<ComparePair> = emptyList(),
+    val reviewLoading: Boolean = false,
 ) {
     val allFiles: List<MediaFile> get() = (files.values.flatten() + picked).distinctBy { it.path }
     val selectedFiles: List<MediaFile> get() = allFiles.filter { it.path in selected }
@@ -74,6 +77,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openCompare(i: Int?) = _state.update { it.copy(compareIndex = i) }
+
+    fun openCompare(list: List<ComparePair>, i: Int) = _state.update { it.copy(comparePairs = list, compareIndex = i) }
+
+    /** Lists every compressed file that still has its original in the backup folder. */
+    fun openReview() {
+        _state.update { it.copy(screen = Screen.Review, reviewLoading = true, compareIndex = null) }
+        viewModelScope.launch {
+            val pairs = withContext(Dispatchers.IO) { Registry.backupPairs() }
+            _state.update { it.copy(comparePairs = pairs, reviewLoading = false) }
+        }
+    }
 
     private fun refreshStorage() {
         try {
@@ -116,7 +130,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteBackups() {
         viewModelScope.launch {
             withContext(Dispatchers.IO) { Registry.backupRoot().deleteRecursively() }
-            _state.update { it.copy(backupBytes = 0, message = "Backups deleted – space freed", result = it.result?.copy(compare = emptyList())) }
+            _state.update { it.copy(backupBytes = 0, message = "Backups deleted – space freed", result = it.result?.copy(compare = emptyList()), comparePairs = emptyList(), compareIndex = null) }
             refreshStorage()
         }
     }
@@ -128,7 +142,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun back() = _state.update {
         when (it.screen) {
             is Screen.Browse -> it.copy(screen = Screen.Home)
-            Screen.Done -> if (it.compareIndex != null) it.copy(compareIndex = null) else it.copy(screen = Screen.Home)
+            Screen.Done, Screen.Review ->
+                if (it.compareIndex != null) it.copy(compareIndex = null) else it.copy(screen = Screen.Home)
             else -> it
         }
     }
@@ -228,8 +243,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (out.saved > 0) {
                     saved.addAndGet(out.saved)
                     ok.incrementAndGet()
-                    if (f.category == Category.PHOTOS && out.before != null && out.after != null) {
-                        pairs.add(ComparePair(f.name, out.before, out.after, out.saved))
+                    if (out.before != null && out.after != null) {
+                        pairs.add(
+                            ComparePair(
+                                f.name, out.before, out.after, out.saved, f.category,
+                                f.size, java.io.File(out.after).length(),
+                            )
+                        )
                     }
                 }
                 done.incrementAndGet()
