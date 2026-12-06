@@ -158,11 +158,14 @@ fun App(vm: MainViewModel, state: UiState) {
                     Screen.Running -> RunningScreen(vm, state)
                     Screen.Done -> DoneScreen(vm, state)
                     Screen.Review -> {
+                        // Search, type filters and sort survive opening and closing a compare.
+                        val filter = remember { ReviewFilter() }
+                        val shown = filter.apply(state.comparePairs)
                         val idx = state.compareIndex
-                        if (idx != null && idx in state.comparePairs.indices) {
-                            CompareScreen(state.comparePairs, idx, onIndex = { vm.openCompare(it) }, onClose = { vm.openCompare(null) })
+                        if (idx != null && idx in shown.indices) {
+                            CompareScreen(shown, idx, onIndex = { vm.openCompare(it) }, onClose = { vm.openCompare(null) }, onRestore = vm::restore, onDropBackup = vm::dropBackup)
                         } else {
-                            ReviewScreen(state.comparePairs, state.reviewLoading, onOpen = { vm.openCompare(it) }, onBack = { vm.back() })
+                            ReviewScreen(state.comparePairs, shown, filter, state.reviewLoading, onOpen = { vm.openCompare(it) }, onBack = { vm.back() })
                         }
                     }
                 }
@@ -328,17 +331,27 @@ private fun HomeScreen(vm: MainViewModel, state: UiState) {
 
             // ---------------- backups
             if (state.backupBytes > 0) item {
-                GlassCard(Modifier.fillMaxWidth()) {
+                GlassCard(Modifier.fillMaxWidth()) { Column {
                     Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.CleaningServices, null, tint = Palette.Amber, modifier = Modifier.size(28.dp))
                         Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
                             Text("${formatSize(state.backupBytes)} in backups", style = MaterialTheme.typography.titleMedium)
-                            Text("Originals kept for safety. Clear them to actually free the space.", color = Palette.Muted, style = MaterialTheme.typography.bodySmall)
+                            Text("Originals kept for safety in ${FileActions.BACKUP_LABEL}. Clear them to actually free the space.", color = Palette.Muted, style = MaterialTheme.typography.bodySmall)
                         }
+                    }
+                    Row(Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp)) {
+                        val ctx = LocalContext.current
+                        TextButton(onClick = { FileActions.openBackupFolder(ctx) }) {
+                            Icon(Icons.Rounded.FolderOpen, null, tint = Palette.Cyan, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Open folder", color = Palette.Cyan)
+                        }
+                        TextButton(onClick = { vm.openReview() }) { Text("View files", color = Palette.Violet) }
+                        Spacer(Modifier.weight(1f))
                         TextButton(onClick = { confirmDelete = true }) { Text("Free it", color = Palette.Amber) }
                     }
-                }
+                } }
             }
             if (state.backupBytes > 0) item {
                 GlassCard(Modifier.fillMaxWidth(), onClick = { vm.openReview() }) {
@@ -660,7 +673,7 @@ private fun DoneScreen(vm: MainViewModel, state: UiState) {
 
     val idx = state.compareIndex
     if (idx != null && idx in state.comparePairs.indices) {
-        CompareScreen(state.comparePairs, idx, onIndex = { vm.openCompare(it) }, onClose = { vm.openCompare(null) })
+        CompareScreen(state.comparePairs, idx, onIndex = { vm.openCompare(it) }, onClose = { vm.openCompare(null) }, onRestore = vm::restore, onDropBackup = vm::dropBackup)
         return
     }
 
@@ -751,6 +764,14 @@ private fun DoneScreen(vm: MainViewModel, state: UiState) {
                     GradientButton("Free ${formatSize(state.backupBytes)} now", Modifier.fillMaxWidth(), icon = Icons.Rounded.CleaningServices) { confirmDelete = true }
                 }
                 item { Spacer(Modifier.height(8.dp)) }
+                item {
+                    val ctx = LocalContext.current
+                    TextButton(onClick = { FileActions.openBackupFolder(ctx) }) {
+                        Icon(Icons.Rounded.FolderOpen, null, tint = Palette.Cyan, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Open backup folder", color = Palette.Cyan)
+                    }
+                }
             }
             item { TextButton(onClick = { vm.open(Screen.Home) }) { Text("Back to home", color = Palette.Cyan) } }
         }

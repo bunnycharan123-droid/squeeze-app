@@ -135,6 +135,55 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Puts the original back where it was and removes the compressed copy. */
+    fun restore(p: ComparePair) = backupAction(p, restore = true)
+
+    /** Keeps the compressed file and deletes just this original from the backup. */
+    fun dropBackup(p: ComparePair) = backupAction(p, restore = false)
+
+    private fun backupAction(p: ComparePair, restore: Boolean) {
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    val backup = java.io.File(p.before)
+                    if (!backup.exists()) return@runCatching false
+                    if (restore) {
+                        val rel = backup.absolutePath.removePrefix(Registry.backupRoot().absolutePath).trimStart('/')
+                        val original = java.io.File(android.os.Environment.getExternalStorageDirectory(), rel)
+                        val compressed = java.io.File(p.after)
+                        if (compressed.absolutePath != original.absolutePath) compressed.delete()
+                        original.parentFile?.mkdirs()
+                        if (!backup.renameTo(original)) {
+                            backup.copyTo(original, overwrite = true)
+                            backup.delete()
+                        }
+                        android.media.MediaScannerConnection.scanFile(
+                            getApplication(), arrayOf(original.absolutePath, compressed.absolutePath), null, null,
+                        )
+                    } else {
+                        backup.delete()
+                    }
+                    true
+                }.getOrDefault(false)
+            }
+            val bytes = withContext(Dispatchers.IO) { Registry.backupSize() }
+            _state.update {
+                it.copy(
+                    comparePairs = it.comparePairs.filterNot { x -> x.before == p.before },
+                    result = it.result?.let { r -> r.copy(compare = r.compare.filterNot { x -> x.before == p.before }) },
+                    compareIndex = null,
+                    backupBytes = bytes,
+                    message = when {
+                        !ok -> "Couldn't change that file"
+                        restore -> "Original restored: ${p.name}"
+                        else -> "Original deleted – ${formatSize(p.beforeSize)} freed"
+                    },
+                )
+            }
+            refreshStorage()
+        }
+    }
+
     // ------------------------------------------------------------------ navigation & selection
 
     fun open(screen: Screen) = _state.update { it.copy(screen = screen) }
@@ -247,7 +296,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         pairs.add(
                             ComparePair(
                                 f.name, out.before, out.after, out.saved, f.category,
-                                f.size, java.io.File(out.after).length(),
+                                f.size, java.io.File(out.after).length(), System.currentTimeMillis(),
                             )
                         )
                     }

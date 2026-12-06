@@ -58,6 +58,8 @@ data class ComparePair(
     val category: Category = categoryForName(name),
     val beforeSize: Long = 0,
     val afterSize: Long = 0,
+    /** When the file was squeezed (ms since epoch). */
+    val modified: Long = 0,
 )
 
 data class Progress(

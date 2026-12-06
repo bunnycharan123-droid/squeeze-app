@@ -63,7 +63,7 @@ object Registry {
                 out.add(
                     after.lastModified() to ComparePair(
                         f.name, f.absolutePath, after.absolutePath, (before - now).coerceAtLeast(0),
-                        categoryForName(f.name), before, now,
+                        categoryForName(f.name), before, now, after.lastModified(),
                     )
                 )
             }
