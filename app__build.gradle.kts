@@ -12,8 +12,8 @@ android {
         applicationId = "com.charan.squeeze"
         minSdk = 30
         targetSdk = 35
-        versionCode = 7
-        versionName = "7.0"
+        versionCode = 8
+        versionName = "8.0"
     }
 
     signingConfigs {
@@ -63,4 +63,6 @@ dependencies {
 
     // PDF: Apache PDFBox (Android port) – recompresses images inside PDFs
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
+    implementation("androidx.heifwriter:heifwriter:1.0.0")
+    implementation("androidx.work:work-runtime-ktx:2.9.1")
 }

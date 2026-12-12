@@ -33,7 +33,7 @@ data class MediaFile(
      */
     val estimatedSaving: Long get() = saving(Quality.VISUAL)
 
-    fun saving(level: Quality): Long {
+    fun saving(level: Quality, heic: Boolean = false): Long {
             val ext = name.substringAfterLast('.', "").lowercase()
             val px = width.toLong() * height
             val est = when (category) {
@@ -44,6 +44,8 @@ data class MediaFile(
                     when {
                         level == Quality.STRICT -> if (ext == "png") size * 0.20 else 0.0
                         ext == "png" -> if (level.pngLossyQuality > 0) size * (1 - 0.35 * area) else size * 0.20
+                        // HEIC keeps the same look in roughly half the bytes of JPEG, even for already-small photos.
+                        heic -> size * (1 - HEIC_RATIO * area * (if (jpegQuality > 0) (1 - JpegInfo.expectedSaving(jpegQuality, level.estQuality)) else 0.8))
                         jpegQuality > 0 -> size * (1 - (1 - JpegInfo.expectedSaving(jpegQuality, level.estQuality)) * area)
                         px > 0 -> size - px * area * JPEG_BYTES_PER_PIXEL * level.estQuality / 88.0
                         else -> size * 0.15
@@ -71,6 +73,8 @@ data class MediaFile(
     companion object {
         /** Fallback when the quality can't be read: quality 88 is roughly 0.22 bytes per pixel. */
         const val JPEG_BYTES_PER_PIXEL = 0.22
+        /** HEIC size relative to a JPEG of the same look. */
+        const val HEIC_RATIO = 0.55
     }
 }
 
@@ -122,7 +126,32 @@ data class Settings(
     val quality: Quality = Quality.VISUAL,
     val fast: Boolean = false,
     val keepBackup: Boolean = true,
+    /** Save photos as HEIC (same picture, about half the size of JPEG). */
+    val heic: Boolean = false,
+    /** Squeeze new camera and WhatsApp media overnight while charging. */
+    val auto: Boolean = false,
 )
+
+/** Settings are stored in one place so the app and the overnight job read the same values. */
+fun readSettings(prefs: android.content.SharedPreferences) = Settings(
+    quality = prefs.getString("level", null)?.let { n -> Quality.entries.firstOrNull { it.name == n } }
+        ?: if (prefs.getBoolean("strict", false)) Quality.STRICT else Quality.VISUAL,
+    fast = prefs.getBoolean("fast", false),
+    keepBackup = prefs.getBoolean("backup", true),
+    heic = prefs.getBoolean("heic", false),
+    auto = prefs.getBoolean("auto", false),
+)
+
+fun writeSettings(prefs: android.content.SharedPreferences, s: Settings) {
+    prefs.edit()
+        .putBoolean("strict", s.quality == Quality.STRICT)
+        .putString("level", s.quality.name)
+        .putBoolean("fast", s.fast)
+        .putBoolean("backup", s.keepBackup)
+        .putBoolean("heic", s.heic)
+        .putBoolean("auto", s.auto)
+        .apply()
+}
 
 data class Outcome(val saved: Long, val note: String, val before: String? = null, val after: String? = null)
 
@@ -183,7 +212,7 @@ fun friendlyReason(note: String): String = when {
 
 
 fun categoryForName(name: String): Category = when (name.substringAfterLast('.', "").lowercase()) {
-    "jpg", "jpeg", "png" -> Category.PHOTOS
+    "jpg", "jpeg", "png", "heic", "heif", "webp" -> Category.PHOTOS
     "mp4", "mov", "3gp", "m4v", "mkv", "webm" -> Category.VIDEOS
     "pdf" -> Category.PDFS
     "docx", "xlsx", "pptx" -> Category.DOCS

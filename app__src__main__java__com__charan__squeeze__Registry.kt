@@ -50,9 +50,11 @@ object Registry {
                 val ext = f.extension.lowercase()
                 val webp = File(base.parentFile, base.nameWithoutExtension + ".webp")
                 val mp4 = File(base.parentFile, base.nameWithoutExtension + ".mp4")
+                val heic = File(base.parentFile, base.nameWithoutExtension + ".heic")
                 val zip = File(base.parentFile, base.name + ".zip")
                 val after = when {
                     base.exists() -> base
+                    (ext == "jpg" || ext == "jpeg" || ext == "png") && heic.exists() -> heic
                     ext == "png" && webp.exists() -> webp
                     categoryForName(f.name) == Category.VIDEOS && mp4.exists() -> mp4
                     zip.exists() -> zip

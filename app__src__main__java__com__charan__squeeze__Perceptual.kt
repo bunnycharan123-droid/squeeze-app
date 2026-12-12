@@ -101,6 +101,13 @@ object Perceptual {
         }
     }
 
+    /** Perceptual score of an already-encoded picture (JPEG, HEIC, WebP) against [bmp]. */
+    fun scoreOf(bmp: Bitmap, encoded: ByteArray): Double {
+        val tiles = pickTiles(bmp, 5)
+        val ref = tiles.map { r -> IntArray(r.width() * r.height()).also { bmp.getPixels(it, 0, r.width(), r.left, r.top, r.width(), r.height()) } }
+        return score(encoded, tiles, ref)
+    }
+
     /**
      * Binary-searches the lowest JPEG quality in [qMin]..[qMax] that keeps the perceptual score
      * at or above [threshold]. Returns null when even [qMax] can't reach it.

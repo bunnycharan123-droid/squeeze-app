@@ -27,6 +27,7 @@ sealed interface Screen {
     data object Running : Screen
     data object Done : Screen
     data object Review : Screen
+    data object Dupes : Screen
 }
 
 enum class SortBy { LARGEST, NEWEST, OLDEST }
@@ -51,11 +52,17 @@ data class UiState(
     val compareIndex: Int? = null,
     val comparePairs: List<ComparePair> = emptyList(),
     val reviewLoading: Boolean = false,
+    val dupGroups: List<DupGroup> = emptyList(),
+    val dupLoading: Boolean = false,
+    val dupProgress: Pair<Int, Int> = 0 to 0,
+    /** Paths the person chose to remove (by default every copy except the best one). */
+    val dupRemove: Set<String> = emptySet(),
 ) {
     val allFiles: List<MediaFile> get() = (files.values.flatten() + picked).distinctBy { it.path }
     val selectedFiles: List<MediaFile> get() = allFiles.filter { it.path in selected }
     val selectedBytes: Long get() = selectedFiles.sumOf { it.size }
-    val selectedSaving: Long get() = selectedFiles.sumOf { it.saving(settings.quality) }
+    val selectedSaving: Long get() = selectedFiles.sumOf { it.saving(settings.quality, settings.heic) }
+    val dupRemoveBytes: Long get() = dupGroups.flatMap { it.files }.filter { it.path in dupRemove }.sumOf { it.size }
 }
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -184,6 +191,49 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ------------------------------------------------------------------ duplicates
+
+    fun openDuplicates() {
+        _state.update { it.copy(screen = Screen.Dupes, dupLoading = true, dupGroups = emptyList(), dupRemove = emptySet(), dupProgress = 0 to 0) }
+        viewModelScope.launch {
+            val groups = withContext(Dispatchers.Default) {
+                Duplicates.find(getApplication()) { d, t -> _state.update { s -> s.copy(dupProgress = d to t) } }
+            }
+            _state.update { s ->
+                s.copy(
+                    dupGroups = groups,
+                    dupLoading = false,
+                    dupRemove = groups.flatMap { g -> g.files.drop(1).map { it.path } }.toSet(),
+                )
+            }
+        }
+    }
+
+    fun toggleDup(path: String) = _state.update { s ->
+        s.copy(dupRemove = if (path in s.dupRemove) s.dupRemove - path else s.dupRemove + path)
+    }
+
+    fun removeDuplicates() {
+        val st = _state.value
+        val chosen = st.dupGroups.flatMap { it.files }.filter { it.path in st.dupRemove }
+        if (chosen.isEmpty()) return
+        viewModelScope.launch {
+            val freed = withContext(Dispatchers.IO) { Duplicates.moveToBackup(getApplication(), chosen) }
+            val gone = chosen.map { it.path }.toSet()
+            val bytes = withContext(Dispatchers.IO) { Registry.backupSize() }
+            _state.update { s ->
+                s.copy(
+                    dupGroups = s.dupGroups.map { g -> g.copy(files = g.files.filterNot { it.path in gone }) }.filter { it.files.size > 1 },
+                    dupRemove = emptySet(),
+                    files = s.files.mapValues { (_, l) -> l.filterNot { it.path in gone } },
+                    backupBytes = bytes,
+                    message = "${chosen.size} copies moved to Squeeze Backup › Duplicates. Use “Free it” to delete them for good.",
+                )
+            }
+            refreshStorage()
+        }
+    }
+
     // ------------------------------------------------------------------ navigation & selection
 
     fun open(screen: Screen) = _state.update { it.copy(screen = screen) }
@@ -191,6 +241,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun back() = _state.update {
         when (it.screen) {
             is Screen.Browse -> it.copy(screen = Screen.Home)
+            Screen.Dupes -> it.copy(screen = Screen.Home)
             Screen.Done, Screen.Review ->
                 if (it.compareIndex != null) it.copy(compareIndex = null) else it.copy(screen = Screen.Home)
             else -> it
@@ -236,21 +287,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------------ settings
 
     fun updateSettings(s: Settings) {
+        val old = _state.value.settings
         _state.update { it.copy(settings = s) }
-        prefs.edit()
-            .putBoolean("strict", s.quality == Quality.STRICT)
-            .putString("level", s.quality.name)
-            .putBoolean("fast", s.fast)
-            .putBoolean("backup", s.keepBackup)
-            .apply()
+        writeSettings(prefs, s)
+        if (s.auto != old.auto) AutoSqueeze.schedule(getApplication(), s.auto)
     }
 
-    private fun loadSettings() = Settings(
-        quality = prefs.getString("level", null)?.let { n -> Quality.entries.firstOrNull { it.name == n } }
-            ?: if (prefs.getBoolean("strict", false)) Quality.STRICT else Quality.VISUAL,
-        fast = prefs.getBoolean("fast", false),
-        keepBackup = prefs.getBoolean("backup", true),
-    )
+    private fun loadSettings() = readSettings(prefs)
 
     // ------------------------------------------------------------------ compression run
 

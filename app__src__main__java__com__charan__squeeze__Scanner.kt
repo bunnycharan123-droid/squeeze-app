@@ -42,7 +42,16 @@ class Scanner(private val context: Context) {
     }
 
     @Suppress("DEPRECATION")
-    private fun query(base: Uri, cat: Category, minSize: Long, mimes: List<String>): List<MediaFile> {
+    /** Every picture on the phone (also ones already squeezed) – used by the duplicate finder. */
+    fun allImages(): List<MediaFile> = query(
+        MediaStore.Images.Media.EXTERNAL_CONTENT_URI, Category.PHOTOS, 20 * KB,
+        listOf("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"), skipDone = false, readQuality = false,
+    )
+
+    private fun query(
+        base: Uri, cat: Category, minSize: Long, mimes: List<String>,
+        skipDone: Boolean = true, readQuality: Boolean = true,
+    ): List<MediaFile> {
         val cols = arrayOf(
             MediaStore.MediaColumns._ID,
             MediaStore.MediaColumns.DATA,
@@ -78,18 +87,18 @@ class Scanner(private val context: Context) {
                     val path = c.getString(iData) ?: continue
                     if (!allowed(path)) continue
                     val size = c.getLong(iSize)
-                    if (Registry.isDone(context, path, size)) continue
+                    if (skipDone && Registry.isDone(context, path, size)) continue
                     val name = c.getString(iName) ?: File(path).name
                     val uri = ContentUris.withAppendedId(base, c.getLong(iId))
                     var w = if (iW >= 0) c.getInt(iW) else 0
                     var h = if (iH >= 0) c.getInt(iH) else 0
-                    if (cat == Category.PHOTOS && (w <= 0 || h <= 0)) {
+                    if (readQuality && cat == Category.PHOTOS && (w <= 0 || h <= 0)) {
                         val b = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
                         android.graphics.BitmapFactory.decodeFile(path, b)
                         w = b.outWidth; h = b.outHeight
                     }
                     val dur = if (iDur >= 0) c.getLong(iDur) else 0L
-                    val q = if (cat == Category.PHOTOS && !name.endsWith(".png", true)) JpegInfo.quality(path) else 0
+                    val q = if (readQuality && cat == Category.PHOTOS && !name.endsWith(".png", true)) JpegInfo.quality(path) else 0
                     out.add(MediaFile(path, name, size, c.getLong(iMod) * 1000, cat, uri, w.coerceAtLeast(0), h.coerceAtLeast(0), dur, q))
                 }
             }

@@ -49,6 +49,34 @@ object JpegInfo {
         0
     }
 
+    /** The "Exif\0\0…" block of a JPEG (APP1 segment payload), or null. Used to carry metadata into HEIC. */
+    fun exifSegment(path: String): ByteArray? = try {
+        RandomAccessFile(File(path), "r").use { f ->
+            if (f.readUnsignedByte() != 0xFF || f.readUnsignedByte() != 0xD8) return null
+            var guard = 0
+            while (f.filePointer < f.length() && guard++ < 200) {
+                var b = f.readUnsignedByte()
+                if (b != 0xFF) return null
+                while (b == 0xFF) b = f.readUnsignedByte()
+                if (b == 0xD8 || b == 0x01 || b in 0xD0..0xD7) continue
+                if (b == 0xD9 || b == 0xDA) return null
+                val len = f.readUnsignedShort()
+                val end = f.filePointer + len - 2
+                if (b == 0xE1 && len > 8) {
+                    val data = ByteArray(len - 2)
+                    f.readFully(data)
+                    if (data[0] == 'E'.code.toByte() && data[1] == 'x'.code.toByte() && data[2] == 'i'.code.toByte() &&
+                        data[3] == 'f'.code.toByte() && data[4] == 0.toByte() && data[5] == 0.toByte()
+                    ) return data
+                }
+                f.seek(end)
+            }
+            null
+        }
+    } catch (_: Exception) {
+        null
+    }
+
     private fun fromTable(t: IntArray): Int {
         val sum = t.sum().toDouble()
         if (sum <= 0) return 0

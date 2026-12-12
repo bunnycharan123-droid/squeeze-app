@@ -85,6 +85,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.material.icons.rounded.FilterNone
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -135,7 +136,7 @@ fun App(vm: MainViewModel, state: UiState) {
     LaunchedEffect(state.message) {
         state.message?.let { snack.showSnackbar(it); vm.consumeMessage() }
     }
-    BackHandler(enabled = state.screen is Screen.Browse || state.screen == Screen.Done || state.screen == Screen.Review) { vm.back() }
+    BackHandler(enabled = state.screen is Screen.Browse || state.screen == Screen.Done || state.screen == Screen.Review || state.screen == Screen.Dupes) { vm.back() }
 
     Box(
         Modifier
@@ -157,6 +158,7 @@ fun App(vm: MainViewModel, state: UiState) {
                     is Screen.Browse -> BrowseScreen(vm, state, screen.category)
                     Screen.Running -> RunningScreen(vm, state)
                     Screen.Done -> DoneScreen(vm, state)
+                    Screen.Dupes -> DupesScreen(vm, state)
                     Screen.Review -> {
                         // Search, type filters and sort survive opening and closing a compare.
                         val filter = remember { ReviewFilter() }
@@ -222,8 +224,8 @@ private fun HomeScreen(vm: MainViewModel, state: UiState) {
     var showSettings by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { vm.onPicked(it) }
-    val total = state.files.values.sumOf { list -> list.sumOf { it.saving(state.settings.quality) } }
-    val count = state.files.values.sumOf { list -> list.count { it.saving(state.settings.quality) > 0 } }
+    val total = state.files.values.sumOf { list -> list.sumOf { it.saving(state.settings.quality, state.settings.heic) } }
+    val count = state.files.values.sumOf { list -> list.count { it.saving(state.settings.quality, state.settings.heic) > 0 } }
     val heroValue by animateFloatAsState(total.toFloat(), tween(900), label = "hero")
 
     Scaffold(
@@ -349,6 +351,23 @@ private fun HomeScreen(vm: MainViewModel, state: UiState) {
                     }
                 }
             } }
+
+            // ---------------- duplicates
+            item {
+                Appear(5) {
+                    GlassCard(Modifier.fillMaxWidth(), onClick = { vm.openDuplicates() }) {
+                        Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.FilterNone, null, tint = Palette.Pink, modifier = Modifier.size(28.dp))
+                            Spacer(Modifier.width(14.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("Duplicates & look-alikes", style = MaterialTheme.typography.titleMedium)
+                                Text("Find copies, burst shots and re-saved forwards. Keep the best one.", color = Palette.Muted, style = MaterialTheme.typography.bodySmall)
+                            }
+                            Icon(Icons.Rounded.ChevronRight, null, tint = Palette.Muted)
+                        }
+                    }
+                }
+            }
 
             // ---------------- backups
             if (state.backupBytes > 0) item {
@@ -529,14 +548,14 @@ private fun BrowseScreen(vm: MainViewModel, state: UiState, category: Category?)
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         Text("Tap to select. Biggest files save the most.", color = Palette.Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(4.dp))
                     }
-                    items(list, key = { it.path }) { f -> GridCell(f, f.path in state.selected, state.settings.quality) { vm.toggle(f.path) } }
+                    items(list, key = { it.path }) { f -> GridCell(f, f.path in state.selected, state.settings.quality, state.settings.heic) { vm.toggle(f.path) } }
                 }
             } else {
                 LazyColumn(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = pad.calculateBottomPadding() + 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(list, key = { it.path }) { f -> FileRow(f, f.path in state.selected, state.settings.quality) { vm.toggle(f.path) } }
+                    items(list, key = { it.path }) { f -> FileRow(f, f.path in state.selected, state.settings.quality, state.settings.heic) { vm.toggle(f.path) } }
                 }
             }
         }
@@ -544,8 +563,8 @@ private fun BrowseScreen(vm: MainViewModel, state: UiState, category: Category?)
 }
 
 @Composable
-private fun GridCell(f: MediaFile, selected: Boolean, level: Quality, onClick: () -> Unit) {
-    val est = f.saving(level)
+private fun GridCell(f: MediaFile, selected: Boolean, level: Quality, heic: Boolean, onClick: () -> Unit) {
+    val est = f.saving(level, heic)
     val scale by animateFloatAsState(if (selected) 0.9f else 1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy), label = "s")
     Box(
         Modifier
@@ -596,8 +615,8 @@ private fun GridCell(f: MediaFile, selected: Boolean, level: Quality, onClick: (
 private val dateFmt = SimpleDateFormat("d MMM yyyy", Locale.getDefault())
 
 @Composable
-private fun FileRow(f: MediaFile, selected: Boolean, level: Quality, onClick: () -> Unit) {
-    val est = f.saving(level)
+private fun FileRow(f: MediaFile, selected: Boolean, level: Quality, heic: Boolean, onClick: () -> Unit) {
+    val est = f.saving(level, heic)
     Box(
         Modifier
             .fillMaxWidth()
@@ -1002,6 +1021,22 @@ private fun SettingsSheet(vm: MainViewModel, state: UiState, onDismiss: () -> Un
                 "2–3× faster. 4K videos become 1080p, photos above 16 MP become half size, quicker encoder settings.",
                 s.fast,
             ) { vm.updateSettings(s.copy(fast = it)) }
+
+            SettingSwitch(
+                "Save photos as HEIC",
+                "About half the size of JPEG for the same look – also shrinks WhatsApp and downloaded photos. Opens in Gallery, Google Photos and on iPhone; a few old apps may not open it.",
+                s.heic,
+            ) { vm.updateSettings(s.copy(heic = it)) }
+
+            val notifyAsk = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+            SettingSwitch(
+                "Auto-squeeze overnight",
+                "Every night while charging, new camera photos, videos and WhatsApp media are squeezed at your chosen level. You get one summary notification.",
+                s.auto,
+            ) {
+                if (it && android.os.Build.VERSION.SDK_INT >= 33) notifyAsk.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                vm.updateSettings(s.copy(auto = it))
+            }
 
             SettingSwitch(
                 "Keep backups",

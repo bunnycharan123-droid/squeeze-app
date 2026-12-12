@@ -14,6 +14,7 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.OptIn
+import androidx.heifwriter.HeifWriter
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
@@ -108,14 +109,15 @@ class Engine(private val context: Context, private val s: Settings) {
         val isPng = src.extension.equals("png", true)
         if (!isPng && strict) return Outcome(0, "JPEG kept (strict mode)")
         if (isPng && inAppFolder(src)) return Outcome(0, "app folder")
+        val wantHeic = s.heic && !strict && (!isPng || level.pngLossyQuality > 0)
 
         val srcQ = if (isPng) 0 else JpegInfo.quality(src.absolutePath)
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(src.absolutePath, bounds)
         val longest = maxOf(bounds.outWidth, bounds.outHeight)
         val willResize = !isPng && level.maxPhotoSide in 1 until longest
-        // Nothing to gain: already at or below the quality this level would pick, and no resize.
-        if (!isPng && !willResize && srcQ in 1..level.qMin + 2) return skip(src, "already optimised (quality $srcQ)")
+        // Nothing to gain as JPEG: already at or below the quality this level would pick, and no resize.
+        if (!isPng && !wantHeic && !willResize && srcQ in 1..level.qMin + 2) return skip(src, "already optimised (quality $srcQ)")
 
         val opts = BitmapFactory.Options()
         val pixels = bounds.outWidth.toLong() * bounds.outHeight
@@ -131,31 +133,123 @@ class Engine(private val context: Context, private val s: Settings) {
         }
         val resized = opts.inSampleSize > 1 || bmp.width < bounds.outWidth
 
-        val outName = if (isPng) src.nameWithoutExtension + ".webp" else src.name
-        val dest = File(src.parentFile, outName)
-        if (dest != src && dest.exists()) { bmp.recycle(); return Outcome(0, "name clash") }
-        val tmp = File(src.parentFile, TMP + outName)
-        var note = ""
         try {
+            // ---- HEIC: same look in about half the bytes. Falls back to JPEG if this phone can't.
+            if (wantHeic) {
+                val r = heic(src, bmp, level)
+                if (r != null) return r
+            }
+
+            val outName = if (isPng) src.nameWithoutExtension + ".webp" else src.name
+            val dest = File(src.parentFile, outName)
+            if (dest != src && dest.exists()) return Outcome(0, "name clash")
+            val tmp = File(src.parentFile, TMP + outName)
+            var note = ""
             if (isPng) {
                 FileOutputStream(tmp).use { out ->
                     if (level.pngLossyQuality > 0) bmp.compress(Bitmap.CompressFormat.WEBP_LOSSY, level.pngLossyQuality, out)
                     else bmp.compress(Bitmap.CompressFormat.WEBP_LOSSLESS, if (s.fast) 25 else 75, out)
                 }
             } else {
+                if (!willResize && srcQ in 1..level.qMin + 2) return skip(src, "already optimised (quality $srcQ)")
                 // Never go above the photo's own quality – that only adds bytes.
                 val top = if (srcQ > 0 && !resized) minOf(level.qMax, srcQ - 2) else level.qMax
                 val r = Perceptual.smallestGoodJpeg(bmp, level.qMin, top, level.ssim, if (s.fast) 3 else 5)
-                    ?: return skip(src, "already optimised (quality $srcQ)").also { bmp.recycle() }
+                    ?: return skip(src, "already optimised (quality $srcQ)")
                 FileOutputStream(tmp).use { it.write(r.bytes) }
                 note = "q${r.quality}"
             }
+            if (!isPng) copyExif(src, tmp)
+            val out = finish(src, tmp, dest, if (isPng) 0.95 else 0.92)
+            return if (out.saved > 0 && note.isNotEmpty()) out.copy(note = note) else out
         } finally {
             bmp.recycle()
         }
-        if (!isPng) copyExif(src, tmp)
-        val out = finish(src, tmp, dest, if (isPng) 0.95 else 0.92)
-        return if (out.saved > 0 && note.isNotEmpty()) out.copy(note = note) else out
+    }
+
+    /** Quality used for HEIC at each level (HEVC quality scale), then checked with the perceptual score. */
+    private fun heicQuality(level: Quality) = when (level) {
+        Quality.VISUAL -> 86
+        Quality.BALANCED -> 76
+        Quality.MAX -> 64
+        Quality.STRICT -> 95
+    }
+
+    private fun heic(src: File, bmpIn: Bitmap, level: Quality): Outcome? {
+        val dest = File(src.parentFile, src.nameWithoutExtension + ".heic")
+        if (dest.exists()) return null
+        val tmp = File(src.parentFile, TMP + src.nameWithoutExtension + ".heic")
+        // HEIC stores the picture upright, so apply the JPEG's rotation to the pixels.
+        val rot = try {
+            when (ExifInterface(src.absolutePath).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> 90
+                ExifInterface.ORIENTATION_ROTATE_180 -> 180
+                ExifInterface.ORIENTATION_ROTATE_270 -> 270
+                else -> 0
+            }
+        } catch (_: Exception) { 0 }
+        val bmp = if (rot != 0) {
+            Bitmap.createBitmap(bmpIn, 0, 0, bmpIn.width, bmpIn.height, android.graphics.Matrix().apply { postRotate(rot.toFloat()) }, true)
+        } else bmpIn
+        try {
+            val exif = if (src.extension.equals("png", true)) null else uprightExif(src)
+            var q = heicQuality(level)
+            for (attempt in 0..1) {
+                tmp.delete()
+                if (!writeHeic(bmp, q, tmp, exif)) return null
+                val score = Perceptual.scoreOf(bmp, tmp.readBytes())
+                if (score >= level.ssim || level == Quality.MAX) {
+                    val out = finish(src, tmp, dest, 0.92)
+                    return if (out.saved > 0) out.copy(note = "HEIC q$q") else out
+                }
+                q = minOf(97, q + 8)
+            }
+            tmp.delete()
+            return null
+        } catch (_: Throwable) {
+            tmp.delete()
+            return null
+        } finally {
+            if (bmp != bmpIn) bmp.recycle()
+        }
+    }
+
+    private fun writeHeic(bmp: Bitmap, quality: Int, out: File, exif: ByteArray?): Boolean = try {
+        val argb = if (bmp.config == Bitmap.Config.ARGB_8888) bmp else bmp.copy(Bitmap.Config.ARGB_8888, false)
+        try {
+            HeifWriter.Builder(out.absolutePath, argb.width, argb.height, HeifWriter.INPUT_MODE_BITMAP)
+                .setQuality(quality)
+                .setMaxImages(1)
+                .build()
+                .use { w ->
+                    w.start()
+                    w.addBitmap(argb)
+                    if (exif != null) w.addExifData(0, exif, 0, exif.size)
+                    w.stop(30_000)
+                }
+        } finally {
+            if (argb != bmp) argb.recycle()
+        }
+        out.exists() && out.length() > 0
+    } catch (_: Throwable) {
+        out.delete()
+        false
+    }
+
+    /** Camera details, date and location from the original, with orientation reset to upright. */
+    private fun uprightExif(src: File): ByteArray? = try {
+        val tmp = File(context.cacheDir, "exif_${Thread.currentThread().id}.jpg")
+        val tiny = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+        FileOutputStream(tmp).use { tiny.compress(Bitmap.CompressFormat.JPEG, 50, it) }
+        tiny.recycle()
+        copyExif(src, tmp)
+        ExifInterface(tmp.absolutePath).apply {
+            setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL.toString())
+            saveAttributes()
+        }
+        JpegInfo.exifSegment(tmp.absolutePath).also { tmp.delete() }
+    } catch (_: Exception) {
+        null
     }
 
     @Suppress("DEPRECATION")
