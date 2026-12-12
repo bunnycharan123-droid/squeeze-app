@@ -514,7 +514,7 @@ fun SelectionBar(count: Int, bytes: Long, saving: Long, onClear: () -> Unit, onC
                         "${countAnim.roundToInt()} selected · ${formatSize(bytes)}",
                         style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
-                    Text("≈ ${formatSize(saving)} to save · tap to clear", color = Palette.Green, style = MaterialTheme.typography.bodySmall)
+                    Text(if (saving > 0) "≈ ${formatSize(saving)} to save · tap to clear" else "Already optimised – little to save · tap to clear", color = if (saving > 0) Palette.Green else Palette.Muted, style = MaterialTheme.typography.bodySmall)
                 }
                 GradientButton("Squeeze", onClick = onCompress)
             }

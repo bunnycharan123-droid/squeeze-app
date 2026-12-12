@@ -268,6 +268,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val ok = AtomicInteger()
             val current = java.util.Collections.synchronizedSet(LinkedHashSet<String>())
             val pairs = java.util.Collections.synchronizedList(ArrayList<ComparePair>())
+            val reasons = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
             fun push(line: LogLine?) {
                 _state.update { s ->
@@ -301,6 +302,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         )
                     }
                 }
+                if (out.saved <= 0) reasons.merge(friendlyReason(out.note), 1) { a, b -> a + b }
                 done.incrementAndGet()
                 push(LogLine(f.name, out.saved, out.note))
             }
@@ -325,6 +327,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 stopped = stop.get(),
                 compare = synchronized(pairs) { pairs.sortedByDescending { it.saved }.take(30) },
                 beforeBytes = items.sumOf { it.size },
+                reasons = reasons.entries.sortedByDescending { it.value }.map { it.key to it.value },
             )
             _state.update { s ->
                 s.copy(

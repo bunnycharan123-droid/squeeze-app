@@ -555,7 +555,13 @@ private fun GridCell(f: MediaFile, selected: Boolean, onClick: () -> Unit) {
                 .clip(RoundedCornerShape(8.dp))
                 .background(Color.Black.copy(alpha = 0.55f))
                 .padding(horizontal = 6.dp, vertical = 2.dp)
-        ) { Text(formatSize(f.size), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+        ) {
+            Text(
+                if (f.alreadyOptimised) "${formatSize(f.size)} · optimised" else "${formatSize(f.size)} · −${formatSize(f.estimatedSaving)}",
+                color = if (f.alreadyOptimised) Color.White.copy(alpha = 0.7f) else Color(0xFF7CF5C4),
+                fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+            )
+        }
     }
 }
 
@@ -580,6 +586,11 @@ private fun FileRow(f: MediaFile, selected: Boolean, onClick: () -> Unit) {
                 Text(
                     "${formatSize(f.size)} · ${dateFmt.format(Date(f.modified))} · ${f.path.substringBeforeLast('/').substringAfterLast('/')}",
                     color = Palette.Muted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    if (f.alreadyOptimised) "Already optimised – little to gain" else "Saves about ${formatSize(f.estimatedSaving)}",
+                    color = if (f.alreadyOptimised) Palette.Muted else Palette.Green,
+                    style = MaterialTheme.typography.labelSmall,
                 )
             }
             Spacer(Modifier.width(8.dp))
@@ -707,6 +718,47 @@ private fun DoneScreen(vm: MainViewModel, state: UiState) {
                     Stat("${r.compressed}", "shrunk")
                     Stat("${r.skipped}", "skipped")
                     Stat(formatDuration(r.millis), "time")
+                }
+            }
+            if (r.reasons.isNotEmpty()) {
+                item { Spacer(Modifier.height(20.dp)) }
+                item {
+                    GlassCard(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp)) {
+                            Text(
+                                if (r.compressed == 0) "Why nothing was saved" else "Why ${r.skipped} file${if (r.skipped == 1) "" else "s"} were left as they are",
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            r.reasons.forEach { (why, n) ->
+                                Row(Modifier.padding(vertical = 3.dp), verticalAlignment = Alignment.Top) {
+                                    Text("$n", color = Palette.Amber, fontWeight = FontWeight.Bold, modifier = Modifier.width(36.dp))
+                                    Text(why, color = Palette.Muted, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                            if (r.reasons.any { it.first.startsWith("Already optimised") }) {
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    "These were already saved at low quality (e.g. WhatsApp or downloaded pictures). Squeeze never makes a file worse to save a few KB. Camera photos and videos save the most.",
+                                    color = Palette.Muted, style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            if (state.backupBytes > 0) {
+                item { Spacer(Modifier.height(16.dp)) }
+                item {
+                    GradientButton("Compare before & after", Modifier.fillMaxWidth(), icon = Icons.Rounded.Visibility) { vm.openReview() }
+                }
+            } else if (r.compressed > 0 && r.compare.isEmpty()) {
+                item { Spacer(Modifier.height(16.dp)) }
+                item {
+                    Text(
+                        "Compare needs the originals. Turn on “Keep backups” in Settings to compare next time.",
+                        color = Palette.Muted, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall,
+                    )
                 }
             }
             if (r.compare.isNotEmpty()) {

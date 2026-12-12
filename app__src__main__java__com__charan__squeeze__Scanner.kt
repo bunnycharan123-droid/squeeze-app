@@ -49,6 +49,9 @@ class Scanner(private val context: Context) {
             MediaStore.MediaColumns.DISPLAY_NAME,
             MediaStore.MediaColumns.SIZE,
             MediaStore.MediaColumns.DATE_MODIFIED,
+            MediaStore.MediaColumns.WIDTH,
+            MediaStore.MediaColumns.HEIGHT,
+            MediaStore.MediaColumns.DURATION,
         )
         val sel = StringBuilder("${MediaStore.MediaColumns.SIZE} >= ?")
         val args = ArrayList<String>().apply { add(minSize.toString()) }
@@ -68,6 +71,9 @@ class Scanner(private val context: Context) {
                 val iName = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
                 val iSize = c.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)
                 val iMod = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_MODIFIED)
+                val iW = c.getColumnIndex(MediaStore.MediaColumns.WIDTH)
+                val iH = c.getColumnIndex(MediaStore.MediaColumns.HEIGHT)
+                val iDur = c.getColumnIndex(MediaStore.MediaColumns.DURATION)
                 while (c.moveToNext()) {
                     val path = c.getString(iData) ?: continue
                     if (!allowed(path)) continue
@@ -75,7 +81,16 @@ class Scanner(private val context: Context) {
                     if (Registry.isDone(context, path, size)) continue
                     val name = c.getString(iName) ?: File(path).name
                     val uri = ContentUris.withAppendedId(base, c.getLong(iId))
-                    out.add(MediaFile(path, name, size, c.getLong(iMod) * 1000, cat, uri))
+                    var w = if (iW >= 0) c.getInt(iW) else 0
+                    var h = if (iH >= 0) c.getInt(iH) else 0
+                    if (cat == Category.PHOTOS && (w <= 0 || h <= 0)) {
+                        val b = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        android.graphics.BitmapFactory.decodeFile(path, b)
+                        w = b.outWidth; h = b.outHeight
+                    }
+                    val dur = if (iDur >= 0) c.getLong(iDur) else 0L
+                    val q = if (cat == Category.PHOTOS && !name.endsWith(".png", true)) JpegInfo.quality(path) else 0
+                    out.add(MediaFile(path, name, size, c.getLong(iMod) * 1000, cat, uri, w.coerceAtLeast(0), h.coerceAtLeast(0), dur, q))
                 }
             }
         } catch (_: Exception) {
@@ -97,7 +112,26 @@ class Scanner(private val context: Context) {
         val path = resolvePath(uri) ?: return null
         val f = File(path)
         if (!f.exists() || f.isDirectory) return null
-        return MediaFile(f.absolutePath, f.name, f.length(), f.lastModified(), categoryForName(f.name), null)
+        val cat = categoryForName(f.name)
+        var w = 0
+        var h = 0
+        var dur = 0L
+        if (cat == Category.PHOTOS) {
+            val b = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeFile(f.absolutePath, b)
+            w = b.outWidth.coerceAtLeast(0); h = b.outHeight.coerceAtLeast(0)
+        } else if (cat == Category.VIDEOS) {
+            val r = android.media.MediaMetadataRetriever()
+            try {
+                r.setDataSource(f.absolutePath)
+                dur = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            } catch (_: Exception) {
+            } finally {
+                r.release()
+            }
+        }
+        val q = if (cat == Category.PHOTOS && !f.name.endsWith(".png", true)) JpegInfo.quality(f.absolutePath) else 0
+        return MediaFile(f.absolutePath, f.name, f.length(), f.lastModified(), cat, null, w, h, dur, q)
     }
 
     @Suppress("DEPRECATION")

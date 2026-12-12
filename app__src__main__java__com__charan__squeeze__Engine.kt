@@ -85,6 +85,10 @@ class Engine(private val context: Context, private val s: Settings) {
             }
         } catch (oom: OutOfMemoryError) {
             Outcome(0, "too large")
+        } catch (e: SecurityException) {
+            Outcome(0, "SecurityException permission")
+        } catch (e: java.io.FileNotFoundException) {
+            Outcome(0, "FileNotFound permission")
         } catch (e: Exception) {
             Outcome(0, e.javaClass.simpleName)
         }
@@ -104,6 +108,13 @@ class Engine(private val context: Context, private val s: Settings) {
         if (!isPng && strict) return Outcome(0, "JPEG kept (strict mode)")
         if (isPng && inAppFolder(src)) return Outcome(0, "app folder")
 
+        val target = if (s.fast) 82 else 88
+        if (!isPng) {
+            val q = JpegInfo.quality(src.absolutePath)
+            // Saved at or below our quality already: re-saving can only lose detail, never save space.
+            if (q in 1..target + 3) return skip(src, "already optimised (quality $q)")
+        }
+
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(src.absolutePath, bounds)
         val pixels = bounds.outWidth.toLong() * bounds.outHeight
@@ -118,7 +129,7 @@ class Engine(private val context: Context, private val s: Settings) {
         try {
             FileOutputStream(tmp).use { out ->
                 if (isPng) bmp.compress(Bitmap.CompressFormat.WEBP_LOSSLESS, if (s.fast) 25 else 75, out)
-                else bmp.compress(Bitmap.CompressFormat.JPEG, if (s.fast) 82 else 88, out)
+                else bmp.compress(Bitmap.CompressFormat.JPEG, target, out)
             }
         } finally {
             bmp.recycle()
@@ -390,8 +401,9 @@ class Engine(private val context: Context, private val s: Settings) {
     private fun finish(src: File, tmp: File, dest: File, maxRatio: Double): Outcome {
         val oldSize = src.length()
         if (!tmp.exists() || tmp.length() == 0L || tmp.length() > oldSize * maxRatio) {
+            val pct = if (tmp.exists() && oldSize > 0) ((oldSize - tmp.length()) * 100 / oldSize).coerceAtLeast(0) else 0
             tmp.delete()
-            return skip(src, "no real gain")
+            return skip(src, "already optimised (only $pct% smaller)")
         }
         val modified = src.lastModified()
         var backupPath: String? = null

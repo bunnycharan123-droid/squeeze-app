@@ -18,23 +18,49 @@ data class MediaFile(
     val modified: Long,          // epoch millis
     val category: Category,
     val uri: Uri? = null,        // MediaStore uri, used for thumbnails
+    val width: Int = 0,          // photos/videos, 0 = unknown
+    val height: Int = 0,
+    val durationMs: Long = 0,    // videos, 0 = unknown
+    val jpegQuality: Int = 0,    // JPEG photos, 0 = unknown
 ) {
     val file: File get() = File(path)
     val isVideo get() = category == Category.VIDEOS
 
-    /** Rough expected saving, shown as "~" in the UI. */
+    /**
+     * Realistic expected saving. Photos are judged by how many bytes each pixel already uses,
+     * so pictures that are already compressed (WhatsApp, downloads, screenshots saved as JPEG)
+     * correctly show ~0 instead of a hopeful 40%.
+     */
     val estimatedSaving: Long
         get() {
             val ext = name.substringAfterLast('.', "").lowercase()
-            val ratio = when (category) {
-                Category.PHOTOS -> if (ext == "png") 0.25 else 0.40
-                Category.VIDEOS -> 0.45
-                Category.PDFS -> 0.30
-                Category.DOCS -> 0.08
-                Category.OTHER -> 0.15
+            val px = width.toLong() * height
+            val est = when (category) {
+                Category.PHOTOS -> when {
+                    ext == "png" -> size * 0.20
+                    jpegQuality > 0 -> size * JpegInfo.expectedSaving(jpegQuality, 88)
+                    px > 0 -> size - px * JPEG_BYTES_PER_PIXEL
+                    else -> size * 0.15
+                }
+                Category.VIDEOS -> {
+                    val mbps = if (durationMs > 0) size * 8.0 / (durationMs / 1000.0) / 1_000_000 else 10.0
+                    if (mbps < 3.0) 0.0 else size * 0.40
+                }
+                Category.PDFS -> size * 0.20
+                Category.DOCS -> size * 0.05
+                Category.OTHER -> size * 0.10
             }
-            return (size * ratio).toLong()
+            // Anything under ~12% is skipped by the engine anyway ("already optimised").
+            if (est < size * 0.12) return 0
+            return minOf(est, size * 0.60).toLong()
         }
+
+    val alreadyOptimised: Boolean get() = estimatedSaving == 0L
+
+    companion object {
+        /** Fallback when the quality can't be read: quality 88 is roughly 0.22 bytes per pixel. */
+        const val JPEG_BYTES_PER_PIXEL = 0.22
+    }
 }
 
 enum class Quality { VISUAL, STRICT }
@@ -80,7 +106,28 @@ data class RunResult(
     val stopped: Boolean,
     val compare: List<ComparePair> = emptyList(),
     val beforeBytes: Long = 0,
+    /** Why files were not shrunk, most common first, e.g. "Already optimised" to 12. */
+    val reasons: List<Pair<String, Int>> = emptyList(),
 )
+
+/** Turns the engine's short notes into words a person understands. */
+fun friendlyReason(note: String): String = when {
+    note.startsWith("already optimised") || note == "no real gain" -> "Already optimised – shrinking further would lose quality"
+    note.contains("strict") -> "Kept as-is in Strict (lossless) mode"
+    note == "app folder" -> "Inside an app's private folder"
+    note == "already small" -> "Video is already well compressed"
+    note.startsWith("already HEVC") -> "Video is already in a modern format (HEVC/AV1)"
+    note.startsWith("no HEVC") -> "This phone has no HEVC video encoder"
+    note == "name clash" -> "A file with the new name already exists"
+    note == "missing" -> "File no longer exists"
+    note == "unreadable" -> "File could not be read"
+    note == "too large" -> "Too large to process on this phone"
+    note.contains("FileNotFound") || note.contains("Security") || note.contains("permission", true) ->
+        "No permission to change this folder – allow All files access"
+    note.isBlank() -> "Skipped"
+    else -> "Error: $note"
+}
+
 
 fun categoryForName(name: String): Category = when (name.substringAfterLast('.', "").lowercase()) {
     "jpg", "jpeg", "png" -> Category.PHOTOS
