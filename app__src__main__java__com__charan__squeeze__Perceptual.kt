@@ -80,8 +80,8 @@ object Perceptual {
         return if (blocks == 0) 1.0 else total / blocks
     }
 
-    private fun encode(bmp: Bitmap, q: Int): ByteArray =
-        ByteArrayOutputStream(bmp.width * bmp.height / 4).also { bmp.compress(Bitmap.CompressFormat.JPEG, q, it) }.toByteArray()
+    // jpegli (Google's newer encoder) when available: ~10–15% smaller at the same perceptual score.
+    private fun encode(bmp: Bitmap, q: Int): ByteArray = Jpegli.encodeOrFallback(bmp, q)
 
     @Suppress("DEPRECATION")
     private fun score(bytes: ByteArray, tiles: List<Rect>, ref: List<IntArray>): Double {
