@@ -104,38 +104,58 @@ class Engine(private val context: Context, private val s: Settings) {
     // ------------------------------------------------------------------ photos
 
     private fun photo(src: File): Outcome {
+        val level = s.quality
         val isPng = src.extension.equals("png", true)
         if (!isPng && strict) return Outcome(0, "JPEG kept (strict mode)")
         if (isPng && inAppFolder(src)) return Outcome(0, "app folder")
 
-        val target = if (s.fast) 82 else 88
-        if (!isPng) {
-            val q = JpegInfo.quality(src.absolutePath)
-            // Saved at or below our quality already: re-saving can only lose detail, never save space.
-            if (q in 1..target + 3) return skip(src, "already optimised (quality $q)")
-        }
-
+        val srcQ = if (isPng) 0 else JpegInfo.quality(src.absolutePath)
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(src.absolutePath, bounds)
-        val pixels = bounds.outWidth.toLong() * bounds.outHeight
-        val opts = BitmapFactory.Options()
-        if (s.fast && !strict && pixels > 16_000_000L) opts.inSampleSize = 2  // e.g. 50 MP → 12.5 MP
+        val longest = maxOf(bounds.outWidth, bounds.outHeight)
+        val willResize = !isPng && level.maxPhotoSide in 1 until longest
+        // Nothing to gain: already at or below the quality this level would pick, and no resize.
+        if (!isPng && !willResize && srcQ in 1..level.qMin + 2) return skip(src, "already optimised (quality $srcQ)")
 
-        val bmp = BitmapFactory.decodeFile(src.absolutePath, opts) ?: return skip(src, "unreadable")
+        val opts = BitmapFactory.Options()
+        val pixels = bounds.outWidth.toLong() * bounds.outHeight
+        if (s.fast && pixels > 16_000_000L) opts.inSampleSize = 2  // e.g. 50 MP → 12.5 MP
+        var bmp = BitmapFactory.decodeFile(src.absolutePath, opts) ?: return skip(src, "unreadable")
+        if (willResize || (isPng && level.maxPhotoSide in 1 until maxOf(bmp.width, bmp.height))) {
+            val k = level.maxPhotoSide.toFloat() / maxOf(bmp.width, bmp.height)
+            if (k < 1f) {
+                val scaled = Bitmap.createScaledBitmap(bmp, (bmp.width * k).roundToInt().coerceAtLeast(1), (bmp.height * k).roundToInt().coerceAtLeast(1), true)
+                if (scaled != bmp) bmp.recycle()
+                bmp = scaled
+            }
+        }
+        val resized = opts.inSampleSize > 1 || bmp.width < bounds.outWidth
+
         val outName = if (isPng) src.nameWithoutExtension + ".webp" else src.name
         val dest = File(src.parentFile, outName)
         if (dest != src && dest.exists()) { bmp.recycle(); return Outcome(0, "name clash") }
         val tmp = File(src.parentFile, TMP + outName)
+        var note = ""
         try {
-            FileOutputStream(tmp).use { out ->
-                if (isPng) bmp.compress(Bitmap.CompressFormat.WEBP_LOSSLESS, if (s.fast) 25 else 75, out)
-                else bmp.compress(Bitmap.CompressFormat.JPEG, target, out)
+            if (isPng) {
+                FileOutputStream(tmp).use { out ->
+                    if (level.pngLossyQuality > 0) bmp.compress(Bitmap.CompressFormat.WEBP_LOSSY, level.pngLossyQuality, out)
+                    else bmp.compress(Bitmap.CompressFormat.WEBP_LOSSLESS, if (s.fast) 25 else 75, out)
+                }
+            } else {
+                // Never go above the photo's own quality – that only adds bytes.
+                val top = if (srcQ > 0 && !resized) minOf(level.qMax, srcQ - 2) else level.qMax
+                val r = Perceptual.smallestGoodJpeg(bmp, level.qMin, top, level.ssim, if (s.fast) 3 else 5)
+                    ?: return skip(src, "already optimised (quality $srcQ)").also { bmp.recycle() }
+                FileOutputStream(tmp).use { it.write(r.bytes) }
+                note = "q${r.quality}"
             }
         } finally {
             bmp.recycle()
         }
         if (!isPng) copyExif(src, tmp)
-        return finish(src, tmp, dest, if (isPng) 0.95 else 0.90)
+        val out = finish(src, tmp, dest, if (isPng) 0.95 else 0.92)
+        return if (out.saved > 0 && note.isNotEmpty()) out.copy(note = note) else out
     }
 
     @Suppress("DEPRECATION")
@@ -170,9 +190,10 @@ class Engine(private val context: Context, private val s: Settings) {
         if (!src.extension.equals("mp4", true) && inAppFolder(src)) return Outcome(0, "app folder")
 
         val codec = videoCodec(src) ?: return skip(src, "unreadable")
-        if (codec == MediaFormat.MIMETYPE_VIDEO_HEVC || codec == MediaFormat.MIMETYPE_VIDEO_AV1 ||
+        val modern = codec == MediaFormat.MIMETYPE_VIDEO_HEVC || codec == MediaFormat.MIMETYPE_VIDEO_AV1 ||
             codec == MediaFormat.MIMETYPE_VIDEO_VP9
-        ) return skip(src, "already HEVC/AV1")
+        // Smart mode only converts to HEVC; Balanced / Max may also shrink videos that are already HEVC.
+        if (modern && s.quality == Quality.VISUAL) return skip(src, "already HEVC/AV1")
 
         val r = MediaMetadataRetriever()
         var bitrate = 0L
@@ -199,15 +220,22 @@ class Engine(private val context: Context, private val s: Settings) {
         var outW = dispW
         var outH = dispH
         var areaScale = 1.0
-        if (s.fast && dispW > 0 && dispH > 0 && minOf(dispW, dispH) > 1080) {
-            val k = 1080.0 / minOf(dispW, dispH)
+        val maxShort = when {
+            s.quality.videoMaxShort > 0 -> s.quality.videoMaxShort
+            s.fast -> 1080
+            else -> 0
+        }
+        if (maxShort > 0 && dispW > 0 && dispH > 0 && minOf(dispW, dispH) > maxShort) {
+            val k = maxShort.toDouble() / minOf(dispW, dispH)
             outW = ((dispW * k) / 2).roundToInt() * 2
             outH = ((dispH * k) / 2).roundToInt() * 2
             areaScale = k * k
         }
 
         // HEVC needs ~half the bitrate of H.264 for the same look
-        val factor = if (s.fast) 0.45 else 0.55
+        val base = if (s.fast && s.quality == Quality.VISUAL) 0.45 else s.quality.videoFactor
+        // An HEVC/AV1 source has no codec gain left, so keep more of its bitrate.
+        val factor = if (modern) minOf(0.85, base * 1.8) else base
         val target = max(1_200_000L, ((bitrate - 256_000) * factor * areaScale).toLong()).toInt()
         if (target >= bitrate * 0.85) return skip(src, "already small")
 
@@ -305,8 +333,8 @@ class Engine(private val context: Context, private val s: Settings) {
             if (!pdfReady) { PDFBoxResourceLoader.init(context.applicationContext); pdfReady = true }
         }
         val tmp = File(src.parentFile, TMP + src.name)
-        val quality = if (s.fast) 0.70f else 0.80f
-        val maxSide = if (s.fast) 1800 else 2600
+        val quality = if (s.fast && s.quality == Quality.VISUAL) 0.70f else s.quality.pdfQuality
+        val maxSide = if (s.fast && s.quality == Quality.VISUAL) 1800 else s.quality.pdfMaxSide
         var changed = 0
         PDDocument.load(src).use { doc ->
             if (doc.isEncrypted) return Outcome(0, "password-protected")

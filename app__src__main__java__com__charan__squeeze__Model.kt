@@ -31,31 +31,42 @@ data class MediaFile(
      * so pictures that are already compressed (WhatsApp, downloads, screenshots saved as JPEG)
      * correctly show ~0 instead of a hopeful 40%.
      */
-    val estimatedSaving: Long
-        get() {
+    val estimatedSaving: Long get() = saving(Quality.VISUAL)
+
+    fun saving(level: Quality): Long {
             val ext = name.substringAfterLast('.', "").lowercase()
             val px = width.toLong() * height
             val est = when (category) {
-                Category.PHOTOS -> when {
-                    ext == "png" -> size * 0.20
-                    jpegQuality > 0 -> size * JpegInfo.expectedSaving(jpegQuality, 88)
-                    px > 0 -> size - px * JPEG_BYTES_PER_PIXEL
-                    else -> size * 0.15
+                Category.PHOTOS -> {
+                    // Resizing very large photos (Balanced / Max) shrinks them by the area ratio first.
+                    val side = maxOf(width, height)
+                    val area = if (level.maxPhotoSide in 1 until side) (level.maxPhotoSide.toDouble() / side).let { it * it } else 1.0
+                    when {
+                        level == Quality.STRICT -> if (ext == "png") size * 0.20 else 0.0
+                        ext == "png" -> if (level.pngLossyQuality > 0) size * (1 - 0.35 * area) else size * 0.20
+                        jpegQuality > 0 -> size * (1 - (1 - JpegInfo.expectedSaving(jpegQuality, level.estQuality)) * area)
+                        px > 0 -> size - px * area * JPEG_BYTES_PER_PIXEL * level.estQuality / 88.0
+                        else -> size * 0.15
+                    }
                 }
                 Category.VIDEOS -> {
                     val mbps = if (durationMs > 0) size * 8.0 / (durationMs / 1000.0) / 1_000_000 else 10.0
-                    if (mbps < 3.0) 0.0 else size * 0.40
+                    when {
+                        level == Quality.STRICT -> 0.0
+                        mbps < 3.0 && level == Quality.VISUAL -> 0.0
+                        else -> size * (1 - level.videoFactor * 1.1).coerceIn(0.0, 0.8)
+                    }
                 }
-                Category.PDFS -> size * 0.20
+                Category.PDFS -> if (level == Quality.STRICT) size * 0.05 else size * (1 - level.pdfQuality * 1.0) 
                 Category.DOCS -> size * 0.05
                 Category.OTHER -> size * 0.10
             }
-            // Anything under ~12% is skipped by the engine anyway ("already optimised").
-            if (est < size * 0.12) return 0
-            return minOf(est, size * 0.60).toLong()
-        }
+            // Anything under ~10% is skipped by the engine anyway ("already optimised").
+            if (est < size * 0.10) return 0L
+            return minOf(est, size * 0.85).toLong()
+    }
 
-    val alreadyOptimised: Boolean get() = estimatedSaving == 0L
+    fun alreadyOptimised(level: Quality): Boolean = saving(level) == 0L
 
     companion object {
         /** Fallback when the quality can't be read: quality 88 is roughly 0.22 bytes per pixel. */
@@ -63,7 +74,49 @@ data class MediaFile(
     }
 }
 
-enum class Quality { VISUAL, STRICT }
+/**
+ * How hard to squeeze. Every level keeps the original in the backup until you delete it.
+ *  - STRICT   : nothing re-encoded, every pixel and byte kept.
+ *  - VISUAL   : "Smart" – each photo gets its own quality, checked by a perceptual score so it looks the same.
+ *  - BALANCED : a small, hard-to-notice loss for much bigger savings; very large photos/videos are resized.
+ *  - MAX      : biggest savings, loss visible when zoomed in; good for WhatsApp forwards and old videos.
+ */
+enum class Quality(
+    val title: String,
+    val tagline: String,
+    val description: String,
+    val ssim: Double,            // perceptual score each photo must keep (1.0 = identical)
+    val qMin: Int,               // lowest JPEG quality allowed
+    val qMax: Int,               // highest JPEG quality tried
+    val estQuality: Int,         // typical quality chosen – used only for the on-screen estimate
+    val maxPhotoSide: Int,       // 0 = never resize photos
+    val videoFactor: Double,     // share of the original bitrate kept (HEVC needs ~half of H.264)
+    val videoMaxShort: Int,      // 0 = keep resolution, else shorter side in px (1080 = Full HD)
+    val pdfQuality: Float,
+    val pdfMaxSide: Int,
+    val pngLossyQuality: Int,    // 0 = PNG stays lossless WebP
+) {
+    STRICT(
+        "Lossless", "Every pixel kept",
+        "Nothing is re-encoded. Only PNGs, Office files and zips shrink, so savings are small.",
+        1.0, 0, 0, 0, 0, 0.0, 0, 0f, 0, 0,
+    ),
+    VISUAL(
+        "Smart", "Looks identical",
+        "Each photo gets its own quality, checked on its most detailed areas, so it looks the same as before.",
+        0.985, 70, 92, 84, 0, 0.55, 0, 0.80f, 2600, 0,
+    ),
+    BALANCED(
+        "Balanced", "Tiny loss, much smaller",
+        "Hard-to-notice loss. Photos above 4000 px and 4K videos are reduced to Full HD sizes.",
+        0.972, 60, 88, 74, 4000, 0.42, 1080, 0.70f, 1800, 90,
+    ),
+    MAX(
+        "Max saving", "Visible on zoom",
+        "Biggest savings. Photos become 2560 px, videos 720p. Best for forwards, memes and old clips.",
+        0.950, 50, 84, 64, 2560, 0.30, 720, 0.55f, 1400, 80,
+    ),
+}
 
 data class Settings(
     val quality: Quality = Quality.VISUAL,

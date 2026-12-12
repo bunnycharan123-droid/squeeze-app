@@ -1,11 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Simple "squeeze" mark: two arrows pressing a block -->
+<!-- Squeeze: a photo card pressed smaller from its original frame by two chevrons -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path android:fillColor="#FFFFFF" android:pathData="M40,46h28v16h-28z" />
-    <path android:fillColor="#FFFFFF" android:pathData="M54,42l-8,-10h5v-6h6v6h5z" />
-    <path android:fillColor="#FFFFFF" android:pathData="M54,66l-8,10h5v6h6v-6h5z" />
+    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.74" android:scaleY="0.74">
+        <path android:strokeColor="#59FFFFFF" android:strokeWidth="3"
+            android:pathData="M33,30h42a5,5 0 0 1 5,5v38a5,5 0 0 1 -5,5h-42a5,5 0 0 1 -5,-5v-38a5,5 0 0 1 5,-5z" />
+        <path android:fillColor="#FFFFFFFF"
+            android:pathData="M43,38h22a5,5 0 0 1 5,5v22a5,5 0 0 1 -5,5h-22a5,5 0 0 1 -5,-5v-22a5,5 0 0 1 5,-5z" />
+        <path android:fillColor="#FFFFB020"
+            android:pathData="M57,46.5a3.5,3.5 0 1 0 7,0a3.5,3.5 0 1 0 -7,0z" />
+        <path android:fillColor="#FF5B2EF0"
+            android:pathData="M41,66l10,-13l7,9l4,-5l8,9v-1a5,5 0 0 1 -5,5h-22a5,5 0 0 1 -2,-4z" />
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="4.5"
+            android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M20,46l7,8l-7,8" />
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="4.5"
+            android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M88,46l-7,8l7,8" />
+    </group>
 </vector>

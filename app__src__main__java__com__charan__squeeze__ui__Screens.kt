@@ -222,8 +222,8 @@ private fun HomeScreen(vm: MainViewModel, state: UiState) {
     var showSettings by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { vm.onPicked(it) }
-    val total = state.files.values.sumOf { list -> list.sumOf { it.estimatedSaving } }
-    val count = state.files.values.sumOf { it.size }
+    val total = state.files.values.sumOf { list -> list.sumOf { it.saving(state.settings.quality) } }
+    val count = state.files.values.sumOf { list -> list.count { it.saving(state.settings.quality) > 0 } }
     val heroValue by animateFloatAsState(total.toFloat(), tween(900), label = "hero")
 
     Scaffold(
@@ -271,6 +271,11 @@ private fun HomeScreen(vm: MainViewModel, state: UiState) {
                         } else {
                             Text("≈ " + formatSize(heroValue.toLong()), color = Color.White, style = MaterialTheme.typography.displayMedium)
                             Text("across $count files that can shrink", color = Color.White.copy(alpha = 0.8f))
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "Every photo tuned & quality-checked · 100% on your phone",
+                                color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelSmall,
+                            )
                         }
                         Spacer(Modifier.height(18.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -292,6 +297,22 @@ private fun HomeScreen(vm: MainViewModel, state: UiState) {
                                 else Icon(Icons.Rounded.Refresh, "Rescan", tint = Color.White, modifier = Modifier.size(22.dp))
                             }
                         }
+                    }
+                }
+            }
+
+            item {
+                Appear(1) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Squeeze level", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 4.dp))
+                        Box(Modifier.padding(horizontal = 0.dp)) {
+                            QualityChips(state.settings.quality) { vm.updateSettings(state.settings.copy(quality = it)) }
+                        }
+                        Text(
+                            state.settings.quality.description,
+                            color = Palette.Muted, style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(start = 4.dp),
+                        )
                     }
                 }
             }
@@ -472,6 +493,12 @@ private fun BrowseScreen(vm: MainViewModel, state: UiState, category: Category?)
         bottomBar = { SelectionBar(state.selected.size, state.selectedBytes, state.selectedSaving, vm::clearSelection, vm::start) },
     ) { pad ->
         Column(Modifier.padding(top = pad.calculateTopPadding())) {
+            QualityChips(state.settings.quality) { vm.updateSettings(state.settings.copy(quality = it)) }
+            Text(
+                "${state.settings.quality.tagline} · ${state.settings.quality.description}",
+                color = Palette.Muted, style = MaterialTheme.typography.bodySmall, maxLines = 2,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+            )
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -502,14 +529,14 @@ private fun BrowseScreen(vm: MainViewModel, state: UiState, category: Category?)
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         Text("Tap to select. Biggest files save the most.", color = Palette.Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(4.dp))
                     }
-                    items(list, key = { it.path }) { f -> GridCell(f, f.path in state.selected) { vm.toggle(f.path) } }
+                    items(list, key = { it.path }) { f -> GridCell(f, f.path in state.selected, state.settings.quality) { vm.toggle(f.path) } }
                 }
             } else {
                 LazyColumn(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = pad.calculateBottomPadding() + 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(list, key = { it.path }) { f -> FileRow(f, f.path in state.selected) { vm.toggle(f.path) } }
+                    items(list, key = { it.path }) { f -> FileRow(f, f.path in state.selected, state.settings.quality) { vm.toggle(f.path) } }
                 }
             }
         }
@@ -517,7 +544,8 @@ private fun BrowseScreen(vm: MainViewModel, state: UiState, category: Category?)
 }
 
 @Composable
-private fun GridCell(f: MediaFile, selected: Boolean, onClick: () -> Unit) {
+private fun GridCell(f: MediaFile, selected: Boolean, level: Quality, onClick: () -> Unit) {
+    val est = f.saving(level)
     val scale by animateFloatAsState(if (selected) 0.9f else 1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy), label = "s")
     Box(
         Modifier
@@ -557,8 +585,8 @@ private fun GridCell(f: MediaFile, selected: Boolean, onClick: () -> Unit) {
                 .padding(horizontal = 6.dp, vertical = 2.dp)
         ) {
             Text(
-                if (f.alreadyOptimised) "${formatSize(f.size)} · optimised" else "${formatSize(f.size)} · −${formatSize(f.estimatedSaving)}",
-                color = if (f.alreadyOptimised) Color.White.copy(alpha = 0.7f) else Color(0xFF7CF5C4),
+                if (est == 0L) "${formatSize(f.size)} · optimised" else "${formatSize(f.size)} · −${formatSize(est)}",
+                color = if (est == 0L) Color.White.copy(alpha = 0.7f) else Color(0xFF7CF5C4),
                 fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
             )
         }
@@ -568,7 +596,8 @@ private fun GridCell(f: MediaFile, selected: Boolean, onClick: () -> Unit) {
 private val dateFmt = SimpleDateFormat("d MMM yyyy", Locale.getDefault())
 
 @Composable
-private fun FileRow(f: MediaFile, selected: Boolean, onClick: () -> Unit) {
+private fun FileRow(f: MediaFile, selected: Boolean, level: Quality, onClick: () -> Unit) {
+    val est = f.saving(level)
     Box(
         Modifier
             .fillMaxWidth()
@@ -588,8 +617,8 @@ private fun FileRow(f: MediaFile, selected: Boolean, onClick: () -> Unit) {
                     color = Palette.Muted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    if (f.alreadyOptimised) "Already optimised – little to gain" else "Saves about ${formatSize(f.estimatedSaving)}",
-                    color = if (f.alreadyOptimised) Palette.Muted else Palette.Green,
+                    if (est == 0L) "Already optimised – try Balanced or Max for more" else "Saves about ${formatSize(est)}",
+                    color = if (est == 0L) Palette.Muted else Palette.Green,
                     style = MaterialTheme.typography.labelSmall,
                 )
             }
@@ -739,7 +768,7 @@ private fun DoneScreen(vm: MainViewModel, state: UiState) {
                             if (r.reasons.any { it.first.startsWith("Already optimised") }) {
                                 Spacer(Modifier.height(8.dp))
                                 Text(
-                                    "These were already saved at low quality (e.g. WhatsApp or downloaded pictures). Squeeze never makes a file worse to save a few KB. Camera photos and videos save the most.",
+                                    "These were already saved at low quality (e.g. WhatsApp or downloaded pictures). In Smart mode Squeeze never makes a file look worse. Switch to Balanced or Max saving to shrink these too.",
                                     color = Palette.Muted, style = MaterialTheme.typography.bodySmall,
                                 )
                             }
@@ -958,22 +987,12 @@ private fun SettingsSheet(vm: MainViewModel, state: UiState, onDismiss: () -> Un
             Text("Settings", style = MaterialTheme.typography.titleLarge)
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Quality", style = MaterialTheme.typography.titleMedium)
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    SegmentedButton(
-                        selected = s.quality == Quality.VISUAL,
-                        onClick = { vm.updateSettings(s.copy(quality = Quality.VISUAL)) },
-                        shape = SegmentedButtonDefaults.itemShape(0, 2),
-                    ) { Text("Visually lossless") }
-                    SegmentedButton(
-                        selected = s.quality == Quality.STRICT,
-                        onClick = { vm.updateSettings(s.copy(quality = Quality.STRICT)) },
-                        shape = SegmentedButtonDefaults.itemShape(1, 2),
-                    ) { Text("Strictly lossless") }
+                Text("How hard to squeeze", style = MaterialTheme.typography.titleMedium)
+                Quality.entries.forEach { q ->
+                    QualityOption(q, s.quality == q) { vm.updateSettings(s.copy(quality = q)) }
                 }
                 Text(
-                    if (s.quality == Quality.VISUAL) "Biggest savings. Photos, videos and PDFs are re-encoded so you can't see a difference."
-                    else "Every pixel and byte kept. Only PNGs, Office files and zips shrink – smaller savings.",
+                    "Originals stay in the backup at every level, so you can compare and restore.",
                     color = Palette.Muted, style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -989,6 +1008,70 @@ private fun SettingsSheet(vm: MainViewModel, state: UiState, onDismiss: () -> Un
                 "Move originals to “Squeeze Backup” until you check the results. Turn off to free space immediately.",
                 s.keepBackup,
             ) { vm.updateSettings(s.copy(keepBackup = it)) }
+        }
+    }
+}
+
+private fun qualityColor(q: Quality) = when (q) {
+    Quality.STRICT -> Palette.Cyan
+    Quality.VISUAL -> Palette.Green
+    Quality.BALANCED -> Palette.Amber
+    Quality.MAX -> Palette.Pink
+}
+
+@Composable
+private fun QualityOption(q: Quality, selected: Boolean, onClick: () -> Unit) {
+    val c = qualityColor(q)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(if (selected) c.copy(alpha = 0.14f) else Palette.Surface2)
+            .border(1.5.dp, if (selected) c else Palette.Stroke, RoundedCornerShape(18.dp))
+            .bounceClick(onClick = onClick)
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(12.dp).clip(CircleShape).background(c))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(q.title, style = MaterialTheme.typography.titleSmall)
+                Spacer(Modifier.width(8.dp))
+                Text(q.tagline, color = c, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                if (q == Quality.VISUAL) {
+                    Spacer(Modifier.width(6.dp))
+                    Text("Recommended", color = Palette.Muted, style = MaterialTheme.typography.labelSmall)
+                }
+            }
+            Text(q.description, color = Palette.Muted, style = MaterialTheme.typography.bodySmall)
+        }
+        Icon(
+            if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, null,
+            tint = if (selected) c else Palette.Muted,
+        )
+    }
+}
+
+/** Compact level switcher shown above file lists – estimates update live. */
+@Composable
+fun QualityChips(current: Quality, onPick: (Quality) -> Unit) {
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(Quality.entries.toList()) { q ->
+            val c = qualityColor(q)
+            FilterChip(
+                selected = current == q,
+                onClick = { onPick(q) },
+                label = { Text(q.title) },
+                leadingIcon = { Box(Modifier.size(9.dp).clip(CircleShape).background(c)) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = c.copy(alpha = 0.22f),
+                    selectedLabelColor = Palette.Text,
+                ),
+            )
         }
     }
 }

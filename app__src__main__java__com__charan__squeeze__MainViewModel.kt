@@ -55,7 +55,7 @@ data class UiState(
     val allFiles: List<MediaFile> get() = (files.values.flatten() + picked).distinctBy { it.path }
     val selectedFiles: List<MediaFile> get() = allFiles.filter { it.path in selected }
     val selectedBytes: Long get() = selectedFiles.sumOf { it.size }
-    val selectedSaving: Long get() = selectedFiles.sumOf { it.estimatedSaving }
+    val selectedSaving: Long get() = selectedFiles.sumOf { it.saving(settings.quality) }
 }
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -207,7 +207,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         it.copy(selected = if (on) it.selected + paths else it.selected - paths.toSet())
     }
 
-    fun selectEverything() = _state.update { st -> st.copy(selected = st.allFiles.map { it.path }.toSet()) }
+    fun selectEverything() = _state.update { st -> st.copy(selected = st.allFiles.filter { it.saving(st.settings.quality) > 0 }.map { it.path }.toSet()) }
 
     fun clearSelection() = _state.update { it.copy(selected = emptySet()) }
 
@@ -239,13 +239,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(settings = s) }
         prefs.edit()
             .putBoolean("strict", s.quality == Quality.STRICT)
+            .putString("level", s.quality.name)
             .putBoolean("fast", s.fast)
             .putBoolean("backup", s.keepBackup)
             .apply()
     }
 
     private fun loadSettings() = Settings(
-        quality = if (prefs.getBoolean("strict", false)) Quality.STRICT else Quality.VISUAL,
+        quality = prefs.getString("level", null)?.let { n -> Quality.entries.firstOrNull { it.name == n } }
+            ?: if (prefs.getBoolean("strict", false)) Quality.STRICT else Quality.VISUAL,
         fast = prefs.getBoolean("fast", false),
         keepBackup = prefs.getBoolean("backup", true),
     )
