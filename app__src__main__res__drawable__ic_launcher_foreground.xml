@@ -1,43 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Squeeze: four arrows pressing everything into one small, glossy tile -->
+<!-- Squeeze: a document pinched slimmer by two arrows -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <!-- contact shadow -->
-    <path android:pathData="M39,70.5a15,4.2 0 1 0 30,0a15,4.2 0 1 0 -30,0z">
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M36,81a18,4 0 1 0 36,0a18,4 0 1 0 -36,0z">
         <aapt:attr name="android:fillColor">
-            <gradient android:type="radial" android:centerX="54" android:centerY="70.5" android:gradientRadius="15">
-                <item android:offset="0" android:color="#800E0750" />
-                <item android:offset="1" android:color="#000E0750" />
+            <gradient android:type="radial" android:centerX="54" android:centerY="81" android:gradientRadius="18">
+                <item android:offset="0" android:color="#59003C7A" />
+                <item android:offset="1" android:color="#00003C7A" />
             </gradient>
         </aapt:attr>
     </path>
-    <!-- the squeezed tile -->
-    <path android:pathData="M49,41.5h10a7.5,7.5 0 0 1 7.5,7.5v10a7.5,7.5 0 0 1 -7.5,7.5h-10a7.5,7.5 0 0 1 -7.5,-7.5v-10a7.5,7.5 0 0 1 7.5,-7.5z">
+    <path android:pathData="M41,30H61L71,40V45C64.5,50 64.5,58 71,63V76a4,4 0 0 1 -4,4H41a4,4 0 0 1 -4,-4V63C43.5,58 43.5,50 37,45V34a4,4 0 0 1 4,-4Z">
         <aapt:attr name="android:fillColor">
-            <gradient android:type="linear" android:startX="54" android:startY="41.5" android:endX="54" android:endY="66.5">
+            <gradient android:type="linear" android:startX="54" android:startY="30" android:endX="54" android:endY="80">
                 <item android:offset="0" android:color="#FFFFFFFF" />
-                <item android:offset="1" android:color="#FFDCD4FF" />
+                <item android:offset="1" android:color="#FFE3F3FF" />
             </gradient>
         </aapt:attr>
     </path>
-    <!-- glossy sheen on the tile -->
-    <path android:pathData="M48,43h12a5,5 0 0 1 5,5v0a5,5 0 0 1 -5,5h-12a5,5 0 0 1 -5,-5v0a5,5 0 0 1 5,-5z">
-        <aapt:attr name="android:fillColor">
-            <gradient android:type="linear" android:startX="54" android:startY="43" android:endX="54" android:endY="53">
-                <item android:offset="0" android:color="#99FFFFFF" />
-                <item android:offset="1" android:color="#00FFFFFF" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <!-- four inward arrows -->
-    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="5"
+    <path android:fillColor="#FFA9D8FF" android:pathData="M61,30V36a4,4 0 0 0 4,4H71Z" />
+    <path android:strokeColor="#FF9CCBFF" android:strokeWidth="2.6" android:strokeLineCap="round"
+        android:pathData="M44,40H56M48,53H60M44,69H64" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="4.6"
         android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M31,31L38.5,38.5M38.5,31.5V38.5H31.5
-                          M77,31L69.5,38.5M69.5,31.5V38.5H76.5
-                          M31,77L38.5,69.5M38.5,76.5V69.5H31.5
-                          M77,77L69.5,69.5M69.5,76.5V69.5H76.5" />
+        android:pathData="M24,54H33M29,49.5L33.5,54L29,58.5M84,54H75M79,49.5L74.5,54L79,58.5" />
 </vector>

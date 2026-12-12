@@ -12,8 +12,8 @@ android {
         applicationId = "com.charan.squeeze"
         minSdk = 30
         targetSdk = 35
-        versionCode = 9
-        versionName = "9.0"
+        versionCode = 10
+        versionName = "10.0"
         // jpegli native encoder (built from source at compile time).
         ndk { abiFilters += listOf("arm64-v8a") }  // other phones fall back to Android's encoder
         externalNativeBuild { cmake { arguments += listOf("-DANDROID_STL=c++_static") } }
